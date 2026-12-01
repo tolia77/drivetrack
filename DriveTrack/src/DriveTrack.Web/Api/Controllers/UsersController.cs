@@ -6,35 +6,16 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace DriveTrack.Web.Api.Controllers;
 
-/// <summary>
-/// A user's own account over REST.
-/// <para>
-/// <c>[Authorize]</c> here is a convenience, not the decision: it stops an anonymous request before
-/// it reaches a service, but whether <em>this</em> caller may read <em>that</em> profile is decided
-/// by <c>IAccessGuard.RequireSelf</c> inside the service and nowhere else. Deleting the
-/// attribute would change the status of an anonymous call and nothing about who is allowed to read
-/// or change what.
-/// </para>
-/// <para>
-/// Thin, like every controller here: bind, call, return. The envelope comes from the global
-/// result filter and every failure from the branch middleware, so there is no status code and no
-/// <c>try</c> in this file.
-/// </para>
-/// </summary>
+// [Authorize] carries no roles on purpose: the service's access guard decides who may act.
 [ApiController]
 [Route("api/users")]
 [Authorize]
 public sealed class UsersController(IUserService users) : ControllerBase
 {
-    /// <summary>The profile of one user. Their own, or anybody's when the caller is an admin.</summary>
     [HttpGet("{id:int}")]
     public Task<UserProfile> GetAsync(int id, CancellationToken cancellationToken) =>
         users.GetProfileAsync(new UserId(id), cancellationToken);
 
-    /// <summary>
-    /// Edits a user's own name, and their phone number when they are a client. Every field
-    /// the body omits is left alone.
-    /// </summary>
     [HttpPatch("{id:int}")]
     public Task<UserProfile> UpdateAsync(
         int id,
@@ -42,10 +23,6 @@ public sealed class UsersController(IUserService users) : ControllerBase
         CancellationToken cancellationToken) =>
         users.UpdateProfileAsync(new UserId(id), command, cancellationToken);
 
-    /// <summary>
-    /// Replaces a user's own password, current password first. 204, with no body: a password
-    /// has no readable form, so there is nothing to answer with.
-    /// </summary>
     [HttpPost("{id:int}/password")]
     public async Task<IActionResult> ChangePasswordAsync(
         int id,
@@ -57,10 +34,6 @@ public sealed class UsersController(IUserService users) : ControllerBase
         return NoContent();
     }
 
-    /// <summary>
-    /// Replaces the address a user's account signs in with. Answers the profile, so the
-    /// caller can see the address that was actually stored.
-    /// </summary>
     [HttpPost("{id:int}/email")]
     public Task<UserProfile> ChangeEmailAsync(
         int id,

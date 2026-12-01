@@ -7,20 +7,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace DriveTrack.Web.Api.Controllers;
 
-/// <summary>
-/// Dispatcher accounts over REST: the original's five <c>/dispatchers</c> endpoints.
-/// <para>
-/// As in <see cref="ClientsController"/>, <c>[Authorize]</c> carries no roles: every one of these
-/// operations is admin-only, and that is settled by <c>IAccessGuard</c> inside
-/// <see cref="IDispatcherAdministrationService"/>.
-/// </para>
-/// </summary>
+// [Authorize] carries no roles on purpose: the service's access guard decides who may act.
 [ApiController]
 [Route("api/dispatchers")]
 [Authorize]
 public sealed class DispatchersController(IDispatcherAdministrationService dispatchers) : ControllerBase
 {
-    /// <summary>Opens a dispatcher account. 201, with the account as the payload.</summary>
     [HttpPost]
     public async Task<IActionResult> CreateAsync(
         [FromBody] CreateDispatcherCommand command,
@@ -34,13 +26,6 @@ public sealed class DispatchersController(IDispatcherAdministrationService dispa
             account);
     }
 
-    /// <summary>One page of the dispatcher roster, sorted over every dispatcher. Defaults to the first hundred.</summary>
-    /// <remarks>
-    /// The paging parameters are nullable so an omitted one takes the default here rather than
-    /// binding to zero — a limit of zero is a refusal, and "I did not say" must not mean "give me
-    /// nothing". <c>sort</c> is a column name and is refused with <c>COMMON_SORT_INVALID</c> when the
-    /// list has no such column; <c>desc=true</c> reverses it.
-    /// </remarks>
     [HttpGet]
     public Task<Paged<DispatcherAccount>> ListAsync(
         [FromQuery] int? offset,
@@ -56,15 +41,10 @@ public sealed class DispatchersController(IDispatcherAdministrationService dispa
                 desc ?? false),
             cancellationToken);
 
-    /// <summary>One dispatcher. A user id that is not a dispatcher's answers 404.</summary>
     [HttpGet("{id:int}")]
     public Task<DispatcherAccount> GetAsync(int id, CancellationToken cancellationToken) =>
         dispatchers.GetAsync(new UserId(id), cancellationToken);
 
-    /// <summary>
-    /// Edits a dispatcher. A body with no <c>password</c> leaves the existing password
-    /// working.
-    /// </summary>
     [HttpPatch("{id:int}")]
     public Task<DispatcherAccount> UpdateAsync(
         int id,
@@ -72,7 +52,6 @@ public sealed class DispatchersController(IDispatcherAdministrationService dispa
         CancellationToken cancellationToken) =>
         dispatchers.UpdateAsync(new UserId(id), command, cancellationToken);
 
-    /// <summary>Deletes a dispatcher's account. 204, with no body.</summary>
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteAsync(int id, CancellationToken cancellationToken)
     {

@@ -6,20 +6,11 @@ using Microsoft.Extensions.Logging;
 namespace DriveTrack.Web.Api.Envelope;
 
 /// <summary>
-/// The envelope backstop for everything the result filter cannot reach: an exception thrown before
-/// or outside the action pipeline, and a status the router produced with no body at all - an
-/// unmatched <c>/api</c> route being the case <c>UseStatusCodePagesWithReExecute</c> would otherwise
-/// answer with the HTML not-found page.
-/// <para>
-/// Branched onto <c>/api</c> only, so the Blazor shell keeps its HTML error and not-found pages.
-/// This is also the single catch site for the typed failures: nothing between a throw site and
-/// here catches and reshapes one, which is what makes "the code the service threw is the code the
-/// client sees" true rather than customary.
-/// </para>
+/// Envelope backstop for /api: exceptions outside the action pipeline and bodiless error statuses
+/// (e.g. unmatched routes). The single catch site for typed failures; nothing else reshapes them.
 /// </summary>
 internal sealed class ApiEnvelopeMiddleware(RequestDelegate next, ILogger<ApiEnvelopeMiddleware> logger)
 {
-    /// <inheritdoc cref="RequestDelegate" />
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -30,9 +21,7 @@ internal sealed class ApiEnvelopeMiddleware(RequestDelegate next, ILogger<ApiEnv
         }
         catch (DriveTrackException exception)
         {
-            // A modelled failure. Logged at Warning with the exception, because the message carries
-            // the diagnostic detail - the constraint name, the offending fields - that the envelope
-            // deliberately never shows a client.
+            // The exception message holds detail the envelope never shows the client.
             logger.LogWarning(
                 exception,
                 "Request {Method} {Path} failed with {ErrorCode}.",
@@ -55,9 +44,6 @@ internal sealed class ApiEnvelopeMiddleware(RequestDelegate next, ILogger<ApiEnv
         }
         catch (Exception exception)
         {
-            // Unmodelled: a defect. The status table assigns it no status, and it still needs a
-            // structured error, so it becomes 500 plus COMMON_UNEXPECTED_ERROR. Logged once, at Error, with the
-            // exception - once, because nothing above rethrows it.
             logger.LogError(
                 exception,
                 "Request {Method} {Path} failed unexpectedly.",
@@ -77,12 +63,7 @@ internal sealed class ApiEnvelopeMiddleware(RequestDelegate next, ILogger<ApiEnv
         await BackstopAsync(context);
     }
 
-    /// <summary>
-    /// Covers a status produced with no body: an unmatched route, an authorization short-circuit no
-    /// challenge writer handled, a status set by a terminal middleware. A response that already
-    /// carries a body or a content type is left alone - it is someone else's shape, and the two
-    /// concatenated would be neither.
-    /// </summary>
+    // A response that already has a body or content type belongs to someone else; leave it.
     private static async Task BackstopAsync(HttpContext context)
     {
         if (context.Response.HasStarted
@@ -99,11 +80,7 @@ internal sealed class ApiEnvelopeMiddleware(RequestDelegate next, ILogger<ApiEnv
             ErrorContract.DefaultCodeFor(context.Response.StatusCode));
     }
 
-    /// <summary>
-    /// A response already on the wire cannot be replaced by an envelope. Rethrowing would tear the
-    /// connection down without a log line explaining why, so the failure is recorded and the request
-    /// ends here.
-    /// </summary>
+    // Too late for an envelope; log and end rather than rethrow and drop the connection silently.
     private async Task<bool> AbortIfResponseStarted(HttpContext context, Exception exception)
     {
         if (!context.Response.HasStarted)
