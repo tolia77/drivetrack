@@ -189,16 +189,17 @@
     background-color: var(--landing-head-rule);
 }
 
+/* Hover brightens the border instead of filling: a dark fill under the lighter border read as a framed tile. */
 .dt-landing-ghost {
     --bs-btn-color: var(--landing-head-ink);
     --bs-btn-bg: transparent;
     --bs-btn-border-color: var(--landing-head-control);
     --bs-btn-hover-color: var(--landing-head-ink);
-    --bs-btn-hover-bg: var(--landing-head-hover);
-    --bs-btn-hover-border-color: var(--landing-head-control);
+    --bs-btn-hover-bg: transparent;
+    --bs-btn-hover-border-color: var(--landing-head-ink);
     --bs-btn-active-color: var(--landing-head-ink);
-    --bs-btn-active-bg: var(--landing-head-hover);
-    --bs-btn-active-border-color: var(--landing-head-control);
+    --bs-btn-active-bg: transparent;
+    --bs-btn-active-border-color: var(--landing-head-ink);
 }
 
 /* `.btn:focus` too: the theme rings a clicked button on :focus. */
