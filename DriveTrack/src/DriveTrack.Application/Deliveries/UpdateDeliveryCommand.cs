@@ -6,29 +6,6 @@ using DriveTrack.Domain.Drivers;
 
 namespace DriveTrack.Application.Deliveries;
 
-/// <summary>
-/// What a dispatcher sends to change a delivery.
-/// <para>
-/// Every field is an <see cref="Optional{T}"/>, so "leave the driver alone" and "unassign
-/// the driver" are two different requests. That distinction is not decoration here — an
-/// unassigned delivery is legal, so <c>driverId: null</c> is an operation a dispatcher performs
-/// and not a malformed payload, and a plain nullable field could not tell it from an edit that
-/// happened to mention only the weight.
-/// </para>
-/// <para>
-/// The status is absent by design. Status changes have a single write path of their own, and a
-/// field here would be a second one.
-/// </para>
-/// </summary>
-/// <param name="Pickup">A new pickup point, or absent. Present-null is refused: a delivery needs one.</param>
-/// <param name="Dropoff">A new dropoff point, or absent.</param>
-/// <param name="PackageDetails">New package details, or absent.</param>
-/// <param name="PackageWeightKg">A new weight, or absent.</param>
-/// <param name="DeliveryNotes">New notes, or absent. Present-null clears them.</param>
-/// <param name="WindowEarliestAt">A new earliest bound, or absent. Present-null clears it.</param>
-/// <param name="WindowLatestAt">A new latest bound, or absent. Present-null clears it.</param>
-/// <param name="DriverId">A new driver, or absent. Present-null unassigns.</param>
-/// <param name="ClientId">A new client, or absent. Present-null clears it.</param>
 public sealed record UpdateDeliveryCommand(
     Optional<LocationInput> Pickup,
     Optional<LocationInput> Dropoff,
@@ -40,22 +17,7 @@ public sealed record UpdateDeliveryCommand(
     Optional<int?> DriverId,
     Optional<int?> ClientId)
 {
-    /// <summary>
-    /// The command with every absent field filled in from the row it will be applied to: the state
-    /// the delivery will hold afterwards.
-    /// <para>
-    /// This is the thing the validator reads, and the thing the capacity invariant is
-    /// judged against. Validating the payload instead would let an update that mentions only the
-    /// driver be refused for a package description it never sent, and would check the new driver's
-    /// vehicle against a weight of zero.
-    /// </para>
-    /// <para>
-    /// The two locations merge to their stored coordinates and not to their stored address: a
-    /// <see cref="LocationInput"/> is coordinates only, and the address is a cache the coordinates
-    /// own. Nothing here reads it, and the service resets it whenever a point moves.
-    /// </para>
-    /// </summary>
-    /// <param name="delivery">The stored row.</param>
+    // Absent fields filled from the stored row; the validator and the capacity check judge this merged state.
     internal UpdateDeliveryCommand MergedOnto(Delivery delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);
