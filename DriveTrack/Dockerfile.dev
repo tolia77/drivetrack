@@ -1,19 +1,10 @@
-# The one image this repository builds. Its only job is to run `dotnet watch` against source
-# bind-mounted from the host, so an edit to a .cs, .razor or .razor.css file is rebuilt and live
-# in seconds.
-#
-# Nothing is published here and nothing runnable is copied in: the SDK stays, the source arrives
-# over a mount rather than a COPY, and the compiler that rebuilds it lives in the image. Every
-# choice below follows from that.
+# Runs `dotnet watch` against source bind-mounted from the host; nothing is published here.
 FROM mcr.microsoft.com/dotnet/sdk:10.0
 WORKDIR /src
 
-# Debian rather than Alpine: the dart-sass binaries are glibc-linked. No ICU line is
-# needed either — the SDK image already carries full ICU, so uk-UA resolves and formats correctly.
+# Debian rather than Alpine: the dart-sass binaries are glibc-linked.
 
-# Restore against the project graph before the source mount lands, so a cold start does not spend
-# its first minute pulling packages. The mount replaces /src/src afterwards; this layer is here
-# for the package cache it warms, not for the files it copies.
+# Warms the package cache before the source mount replaces /src/src.
 COPY Directory.Build.props ./
 COPY src/DriveTrack.Domain/DriveTrack.Domain.csproj src/DriveTrack.Domain/
 COPY src/DriveTrack.Application/DriveTrack.Application.csproj src/DriveTrack.Application/
@@ -21,28 +12,19 @@ COPY src/DriveTrack.Infrastructure/DriveTrack.Infrastructure.csproj src/DriveTra
 COPY src/DriveTrack.Web/DriveTrack.Web.csproj src/DriveTrack.Web/
 RUN dotnet restore src/DriveTrack.Web/DriveTrack.Web.csproj
 
-# A bind mount from macOS or Windows delivers no inotify events into a Linux container, so the
-# default file watcher sees nothing change and never rebuilds. Polling is the documented answer
-# and the whole feature depends on it here.
+# Bind mounts from macOS/Windows deliver no inotify events, so the watcher must poll.
 ENV DOTNET_USE_POLLING_FILE_WATCHER=true \
     ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
-# There is no browser in here to launch, and watch reports the failure twice at every start.
 ENV DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER=1
 
-# Root, deliberately. The mounted source is owned by the host account, and a non-root container
-# user cannot write the obj/ and bin/ trees the build needs.
+# Runs as root deliberately: a non-root user cannot write obj/ and bin/ in the host-owned mount.
 
 EXPOSE 8080
 
-# `--no-hot-reload`: every edit rebuilds and restarts the app rather than patching the running
-# process. Patching it corrupted that process - a delta that deleted a member left the runtime
-# throwing BadImageFormatException from IsMetadataUpdateDeleted whenever System.Text.Json
-# reflected over a patched type, so the chat roster failed for hours on an app that looked
-# healthy, and the next such delta killed the app and `dotnet watch` with it. A restart costs a
-# few seconds and the page's in-memory state; a process that is always freshly built cannot drift
-# away from its source. (`--non-interactive` went with it: it is only supported with hot reload.)
+# --no-hot-reload: hot-reload deltas that delete members corrupted the running process
+# (BadImageFormatException via System.Text.Json); a full restart per edit is safer.
 ENTRYPOINT ["dotnet", "watch", "--no-hot-reload", \
             "--project", "src/DriveTrack.Web/DriveTrack.Web.csproj", \
             "run", "--urls", "http://0.0.0.0:8080"]
