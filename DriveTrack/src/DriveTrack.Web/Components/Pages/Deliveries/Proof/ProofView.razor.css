@@ -1,12 +1,5 @@
-/*
-    Every palette value here resolves to a `--dt-*` token. The image sizing figures are
-    geometry - `width`, `max-width`, `height`, and `overflow-wrap` on the facts list - and the token
-    scan deliberately does not read them.
-*/
-
 .dt-proof-facts {
     display: grid;
-    /* Label then value on a phone, side by side once there is room for both. */
     grid-template-columns: auto 1fr;
     gap: var(--dt-space-2) var(--dt-space-4);
     margin: 0 0 var(--dt-space-4);
@@ -18,15 +11,7 @@
     font-weight: var(--dt-body-font-weight);
 }
 
-/*
-    Both columns break rather than widening the panel.
-
-    A recipient's name and a capturer's name arrive from an account and nothing bounds either, so
-    one long unbroken run would push the grid past the dialog's width and leave it scrolling
-    sideways. `anywhere` rather than `break-word` because it also lets the intrinsic width shrink,
-    which is what both tracks need: `1fr` resolves against min-content, and the label track is
-    `auto`, so it is exactly as wide as the longest unbreakable word in a localized label.
-*/
+/* `anywhere`, not `break-word`, so long unbroken names also shrink the intrinsic width of both tracks. */
 .dt-proof-facts dt,
 .dt-proof-facts dd {
     overflow-wrap: anywhere;
@@ -44,11 +29,6 @@
     margin-bottom: var(--dt-space-4);
 }
 
-/*
-    A wrapping row rather than a grid with a fixed column count: a proof carries a signature and
-    between one and five photographs, and a fixed grid would leave three empty cells on the common
-    case.
-*/
 .dt-proof-assets {
     display: flex;
     flex-wrap: wrap;
@@ -60,10 +40,6 @@
 }
 
 .dt-proof-image {
-    /*
-        Bounded rather than natural: a phone photograph is several thousand pixels wide, and one
-        rendered at its own size would push the dialog off the screen.
-    */
     max-width: 12rem;
     height: auto;
     border: var(--dt-border-width) solid var(--dt-border);

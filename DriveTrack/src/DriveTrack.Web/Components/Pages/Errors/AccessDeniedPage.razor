@@ -1,28 +1,15 @@
 @page "/access-denied"
-@* The surface a refused caller lands on.
-
-   [AllowAnonymous] is load-bearing rather than tidy: a page that required a session would be
-   refused for the same reason the caller got here, and the redirect would loop.
-
-   ICurrentUser.Role throws for an anonymous caller, so it is read only inside the authenticated
-   branch - and the branches are independent @if blocks rather than if/else, because an `else` at
-   markup level reads to the localization scan as a rendered English word. *@
+@* [AllowAnonymous] is load-bearing: requiring a session here would loop the redirect.
+   Caller.Role throws for anonymous callers, so it is read only in the authenticated branch. *@
 @attribute [AllowAnonymous]
 @using Microsoft.AspNetCore.Components.Endpoints
-@* Rendered statically, like the not-found page: this page is reached by a redirect from the cookie
-   handler, and with prerendering off an interactive version would answer that redirect with
-   the document shell and none of the heading, message or route back until a circuit connects. It
-   injects a caller and a localizer and needs nothing else. *@
+@* Static: reached by a redirect, and with prerendering off an interactive page would be empty until a circuit connects. *@
 @attribute [ExcludeFromInteractiveRouting]
 @inject ICurrentUser Caller
 @inject IStringLocalizer<UiText> Localizer
 
 <PageTitle>@Localizer["AccessDeniedTitle"]</PageTitle>
 
-@* The heading row every other screen carries, around the one heading this page has. The glyph
-   stays inside it: on a status page the glyph IS the status, and it says "refused" before a word
-   is read. `mb-4` is what decides the gap under the row - `.dt-page-head h1` zeroes the heading's
-   own margin and `.dt-type-h1` declares none. *@
 <div class="dt-page-head mb-4">
     <h1 class="dt-type-h1">
         <Icon Name="IconName.Forbidden" />@Localizer["AccessDeniedTitle"]
@@ -31,8 +18,6 @@
 
 <p>@Localizer["AccessDeniedMessage"]</p>
 
-@* A dead end with no way out is the failure this page exists to remove, so both branches offer
-   one. Where "back" leads is LandingRoute's to know, not this page's. *@
 @if (Caller.IsAuthenticated)
 {
     <a class="btn btn-link" href="@LandingRoute.For(Caller.Role)">

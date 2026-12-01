@@ -5,22 +5,11 @@
 @inject IStringLocalizer<UiText> Localizer
 @inherits PagedScreen<ListDispatchersQuery, DispatcherAccount, DispatcherSort>
 
-@* Dispatcher accounts, and the first surface in the system that can make one - until
-   now the startup seeder was the only thing that could.
-
-   Every operation here is admin-only, and that is settled by IAccessGuard inside the service rather
-   than by a role on the attribute. The navigation offers this destination to an administrator
-   and to nobody else, which is a convenience on top of the same decision, not a second copy of it. *@
+@* Admin-only, decided by IAccessGuard in the service rather than by a role on [Authorize]. *@
 
 <PageTitle>@Localizer["DispatchersTitle"]</PageTitle>
 
-@* The screen's title and the one action that opens an empty form, on one line - the shape every
-   other screen with a create action settled. The action is about the roster rather than about any
-   dispatcher in it, so it belongs beside the heading that names the roster.
-
-   The hook stays `dt-dispatcher-new` even though every other screen's reads `-create`: the create
-   *dialog's* confirm button already owns that name here, and renaming either is a suite failure by
-   design. *@
+@* The hook stays dt-dispatcher-new: dt-dispatcher-create already names the dialog's confirm button. *@
 <div class="dt-page-head mb-4">
     <h1 class="dt-type-h1">
         <Icon Name="IconName.Dispatchers" />@Localizer["DispatchersTitle"]
@@ -31,19 +20,8 @@
     </button>
 </div>
 
-@* One list for both dialogs, because they share _failures: a per-dialog list would leave a name
-   refusal showing twice, inline in the dialog that raised it and again in the other's banner. The
-   edit dialog has no address box and no rule can name one from it (a dispatcher changes it from
-   their own profile), so claiming Email here hides nothing. *@
 <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
 
-@* `dt-table-cards` is where this screen opts into the shared collapse: below the phone breakpoint
-   the table's rows stop being rows and become cards. The collapse is stated once, in
-   `_theme.scss`, so nothing about it is written here or in this screen's own stylesheet - and
-   because it is a global rule rather than a scoped one, none of it needs a `::deep`.
-
-   The wrapper's own name stays beside it. `DispatchersPage.razor.css` hangs this screen's per-cell label
-   rules off it, and the phone-layout suite reads it as the element the table has to be inside. *@
 <div class="dt-dispatchers dt-table-cards">
     <DtDataTable TItem="DispatcherAccount"
                  Page="Listed"
@@ -68,19 +46,11 @@
                     @Localizer["Email"]<Icon Name="@SortGlyph(DispatcherSort.Email)" />
                 </button>
             </th>
-            @* The actions column keeps its name for a screen reader and drops it on screen, as
-               every other table in the product does: the buttons under it say what they do, and a
-               column named above them competes with them for the same width. *@
             <th scope="col" class="dt-table-actions">
                 <span class="dt-visually-hidden">@Localizer["Actions"]</span>
             </th>
         </HeaderTemplate>
         <RowTemplate Context="dispatcher">
-            @* The per-cell name, carried by the cell rather than only by the column heading. Not
-               the same thing on both sides of the breakpoint: above it the span is dropped, where
-               the `<th>` already names the column and a second name in every cell would be that
-               name read twice a row; below it the head is gone and the span is painted, as
-               something a reader can see, and that is what replaces it. *@
             <td>
                 <span class="dt-visually-hidden dt-dispatcher-label">@Localizer["FirstName"]</span>
                 @dispatcher.FirstName
@@ -93,9 +63,6 @@
                 <span class="dt-visually-hidden dt-dispatcher-label">@Localizer["Email"]</span>
                 @dispatcher.Email
             </td>
-            @* `dt-table-actions` rather than a class of this screen's own: the right-aligned,
-               nowrapped actions column is DtDataTable's own rule, and the cell has to wear the
-               class its heading already wears to be reached by it. *@
             <td class="dt-table-actions">
                 <span class="dt-visually-hidden dt-dispatcher-label">@Localizer["Actions"]</span>
                 <button type="button" class="btn btn-secondary btn-sm dt-dispatcher-edit" @onclick="Edit(dispatcher)">
@@ -111,12 +78,7 @@
 
 <DtDialog @ref="_createDialog" Title="@Localizer["CreateDispatcherTitle"]" OnClosed="ClearFailures">
     <ChildContent>
-        @* Repeated inside the dialog, not only at the top of the page: a native <dialog> opened with
-           showModal() sits in the top layer with everything behind it inert, so a banner rendered up
-           there is invisible to the administrator who just pressed Create and got a 409. That 409
-           - AUTH_EMAIL_ALREADY_IN_USE - is raised with no field, but FailureKeys pins it to Email,
-           so it moves under the address box with the shape refusals; what stays here is what no
-           box is about. *@
+        @* Repeated inside the dialog: showModal() makes the page-level banner unreachable. *@
         <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
         <div class="mb-4">
             <label class="form-label" for="new-dispatcher-first-name">@Localizer["FirstName"]</label>
@@ -132,27 +94,18 @@
             <label class="form-label" for="new-dispatcher-email">@Localizer["Email"]</label>
             <input id="new-dispatcher-email" class="form-control" @bind="_createForm.Email" />
             <DtFieldError Field="Email" Failures="_failures" />
-            @* This is where an administrator sets the address, and the edit dialog below has no
-               email field - but not because the address is fixed. A dispatcher has their own
-               /profile to change it from, which is the route this screen points them at. An
-               administrator is not locked out of it either: RequireSelf reads as
-               "themselves, or an admin", so POST /api/users/{id}/email answers an administrator for
-               any account. What is not needed is a second place in this screen to do it
-               from, which is why the field is here and not below. *@
             <div class="form-text">@Localizer["EmailAtCreationHint"]</div>
         </div>
         <div class="mb-4">
             <label class="form-label" for="new-dispatcher-password">@Localizer["Password"]</label>
-            @* new-password, so a browser does not offer the signed-in administrator's own saved
-               password for the account they are opening. *@
+            @* new-password, so the browser does not offer the admin's own saved password. *@
             <input id="new-dispatcher-password" type="password" autocomplete="new-password"
                    class="form-control" @bind="_createForm.Password" />
             <DtFieldError Field="Password" Failures="_failures" />
         </div>
     </ChildContent>
     <Actions>
-        @* Disabled while a creation is in flight: the circuit yields at the await, and there was no
-           early return here at all, so a second click opened a second dispatcher account. *@
+        @* Disabled while creating: a second click would create a second account. *@
         <button type="button" class="btn btn-primary dt-dispatcher-create" disabled="@_creating"
                 @onclick="CreateAsync">
             <Icon Name="IconName.Confirm" />@Localizer["Add"]
@@ -165,8 +118,7 @@
 
 <DtDialog @ref="_editDialog" Title="@Localizer["EditDispatcherTitle"]" OnClosed="ClearFailures">
     <ChildContent>
-        @* Same reason as the create dialog above: the page behind a modal is inert, so a refusal has
-           to appear where the administrator is looking. *@
+        @* Repeated inside the dialog: showModal() makes the page-level banner unreachable. *@
         <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
         <div class="mb-4">
             <label class="form-label" for="dispatcher-first-name">@Localizer["FirstName"]</label>
@@ -187,8 +139,6 @@
         </div>
     </ChildContent>
     <Actions>
-        @* Its own flag, for the same reason the create dialog has one: this edit is a separate
-           form, and a save in flight here says nothing about the dialog above. *@
         <button type="button" class="btn btn-secondary dt-dispatcher-save" disabled="@_saving"
                 @onclick="SaveAsync">
             <Icon Name="IconName.Confirm" />@Localizer["Save"]
@@ -206,23 +156,8 @@
 
 @code {
 
-    /// <summary>
-    /// Drops the refusals when the form is dismissed, however it was dismissed.
-    /// <para>
-    /// A refusal claimed by a box inside the dialog is subtracted from the banner outside it,
-    /// so leaving the list populated past the close would leave that sentence with nowhere on the
-    /// page to render - invisible, which is the outcome this whole change exists to prevent.
-    /// Hung off <c>OnClosed</c> rather than off the cancel handler because Escape and the backdrop
-    /// dismiss the dialog too, and the component routes all three through one event.
-    /// </para>
-    /// </summary>
+    // On OnClosed so Escape and backdrop dismissals clear too; an inline-claimed refusal would otherwise render nowhere.
     private void ClearFailures() => _failures = [];
-    /// <summary>
-    /// The boxes this screen renders a <c>DtFieldError</c> for. Stated once and bound by every
-    /// banner on the page: the list repeated per banner is exactly the drift that loses a refusal,
-    /// and a screen carries the banner more than once because a dialog opened with showModal()
-    /// leaves the page behind it inert.
-    /// </summary>
     private const string InlineFields = "FirstName,LastName,Email,Password";
 
     private readonly DispatcherCreateForm _createForm = new();
@@ -235,14 +170,8 @@
     private DispatcherAccount? _selected;
     private IReadOnlyList<ScreenFailure> _failures = [];
 
-    /// <summary>
-    /// True while a creation is in flight. Two flags rather than one, because the create and edit
-    /// dialogs are two independent forms: a shared flag would grey out a button in a dialog the
-    /// administrator is not in.
-    /// </summary>
     private bool _creating;
 
-    /// <inheritdoc cref="_creating" />
     private bool _saving;
 
     protected override async Task OnInitializedAsync()
@@ -257,10 +186,8 @@
         await base.OnInitializedAsync();
     }
 
-    /// <inheritdoc />
     protected override DispatcherSort DefaultSort => DispatcherSort.LastName;
 
-    /// <inheritdoc />
     protected override IReadOnlyCollection<DispatcherSort> Sortable { get; } =
     [
         DispatcherSort.FirstName,
@@ -268,15 +195,12 @@
         DispatcherSort.Email,
     ];
 
-    /// <inheritdoc />
     protected override ListDispatchersQuery Compose(int offset, int limit, DispatcherSort sort, bool descending) =>
         new(offset, limit, sort.ToString(), descending);
 
-    /// <inheritdoc />
     protected override (int Offset, int Limit, DispatcherSort Sort, bool Descending) Paging(ListDispatchersQuery view) =>
         (view.Offset, view.Limit, ListSort.Parse<DispatcherSort>(view.Sort) ?? DefaultSort, view.Descending);
 
-    /// <inheritdoc />
     protected override ListDispatchersQuery Repaged(
         ListDispatchersQuery view,
         int offset,
@@ -285,11 +209,9 @@
         bool descending) =>
         view with { Offset = offset, Limit = limit, Sort = sort.ToString(), Descending = descending };
 
-    /// <inheritdoc />
     protected override async Task<Paged<DispatcherAccount>?> FetchAsync(ListDispatchersQuery view) =>
         await Roster.ListAsync(view, CircuitToken);
 
-    /// <summary>Reads the page on screen again after a write.</summary>
     private Task ReloadAsync() => LoadAsync();
 
     private Func<Task> Edit(DispatcherAccount dispatcher) => () => ShowEditAsync(dispatcher);
@@ -344,10 +266,6 @@
             return;
         }
 
-        // Set before the await and cleared in the finally: the button is disabled from the moment
-        // the first click is handled until the server has answered, so a second click has nothing
-        // to act on. This handler had no early return at all, and a repeat run creates a second
-        // account.
         _creating = true;
 
         try
@@ -372,14 +290,10 @@
             _creating = false;
         }
 
-        // Cleared on the way out, not only when a dialog opens: the banner is rendered at page
-        // level as well as inside the dialog, so a refused attempt that is then corrected and
-        // accepted would otherwise leave the failure standing on the page behind the closed
-        // dialog, contradicting the row the user can see was written.
+        // Cleared on success too: the page-level banner would otherwise outlive the closed dialog.
         _failures = [];
 
-        // Outside the try, because the account already exists by now: a refetch that failed inside
-        // it would be rendered as though the creation had been refused.
+        // Outside the try: the account exists, so a failed refetch must not read as a refusal.
         await CancelCreateAsync();
         await ReloadAsync();
     }
@@ -396,9 +310,6 @@
             return;
         }
 
-        // Set before the await and cleared in the finally: the button is disabled from the moment
-        // the first click is handled until the server has answered, so a second click has nothing
-        // to act on.
         _saving = true;
 
         try
@@ -408,8 +319,6 @@
                 new UpdateDispatcherCommand(
                     Optional<string?>.Present(_editForm.FirstName),
                     Optional<string?>.Present(_editForm.LastName),
-
-                    // An empty box leaves the existing password signing in.
                     PasswordBox.ToOptional(_editForm.Password)),
                 CircuitToken);
         }
@@ -449,8 +358,7 @@
             return;
         }
 
-        // Cleared here too: a refused delete followed by a confirmed one would otherwise leave the
-        // refusal standing above a table the row is already gone from.
+        // Cleared here too, or a refused delete's banner would survive a confirmed one.
         _failures = [];
 
         await ReloadAsync();
@@ -472,7 +380,6 @@
         }
     }
 
-    /// <summary>What the create dialog is bound to.</summary>
     private sealed class DispatcherCreateForm
     {
         public string? FirstName { get; set; }
@@ -484,7 +391,6 @@
         public string? Password { get; set; }
     }
 
-    /// <summary>What the edit dialog is bound to. No email: that changes through the profile.</summary>
     private sealed class DispatcherEditForm
     {
         public string? FirstName { get; set; }

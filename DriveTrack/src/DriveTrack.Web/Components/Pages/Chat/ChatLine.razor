@@ -1,34 +1,14 @@
 @inject IStringLocalizer<UiText> Localizer
 
-@* One line of a conversation — who wrote it, when, and what it says.
-
-   Its own component rather than a block inside the screen's @foreach, and the reason is testable
-   rendering: the screen's conversation arrives over a live hub connection, so static rendering never
-   reaches a state where a single message exists and nothing in this solution could read one back.
-   Given its message as a parameter, this renders on its own.
-
-   Independent @if blocks and one literal localizer key per string, for the reason the screens state:
-   an `else` at markup level reads to the localization scan as a rendered English word. *@
-
 <li class="@ChatViews.LineClass(Message!.SenderUserId, ViewerUserId)">
     <p class="dt-bubble__text">@Message.Text</p>
 
-    @* Under the text rather than above it, which is the shape a conversation is read in: the
-       message is what a reader is scanning for, and who said it and when is what they check
-       afterwards.
-
-       One span rather than two boxes with a gap between them. Who said it and when are one caption,
-       and the design draws them as one line separated by a dot; as two flex children they were two
-       values a reader's eye had to join back together on every bubble. *@
     <span class="dt-bubble__meta">
-        @* Own lines say "you" rather than the reader's own name. A conversation with two
-           participants has one name worth printing, and printing both makes the reader look for the
-           difference between them on every line. *@
         @if (IsOwn)
         {
             @Localizer["ChatYou"]
         }
-        @* The account is gone and the line is not. *@
+        @* The sender's account was deleted; the line remains. *@
         @if (!IsOwn && Message.SenderUserId is null)
         {
             @Localizer["ChatUnknownSender"]
@@ -42,34 +22,17 @@
 </li>
 
 @code {
-    /// <summary>The stored row this line renders.</summary>
     [Parameter]
     [EditorRequired]
     public ChatMessageView? Message { get; set; }
 
-    /// <summary>
-    /// The reading caller's user id, so their own lines can be set apart. A plain number
-    /// because that is what crosses the interop boundary; nothing authorizes on it.
-    /// </summary>
     [Parameter]
     [EditorRequired]
     public int ViewerUserId { get; set; }
 
-    /// <summary>
-    /// Whether this line is the reader's own. Read through the same comparison the class is - a
-    /// deleted sender is nobody's own line, because null never equals a viewer's id.
-    /// </summary>
     private bool IsOwn => Message!.SenderUserId == ViewerUserId;
 
-    /// <summary>
-    /// The instant a line was sent, in the culture the application runs in.
-    /// <para>
-    /// Date and time, the "g" every other screen in this solution renders an instant with. A
-    /// time-only format is the one shape a conversation cannot use: chat keeps its whole history,
-    /// so a line written last month renders as a bare clock reading and is read as
-    /// today's.
-    /// </para>
-    /// </summary>
+    // Date and time: chat keeps all history, so a bare time would read as today.
     private static string Time(DateTimeOffset sentAt) =>
         sentAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture);
 }

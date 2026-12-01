@@ -1,15 +1,7 @@
 @inject IStringLocalizer<UiText> Localizer
 
-@* The one place a destructive action is confirmed.
-
-   The baseline shipped deletes that happened the moment the link was clicked. Making the prompt a
-   component - rather than a convention - is what stops a later screen forgetting it: a screen wires
-   OnConfirmed and gets the prompt, the destructive colour and the cancel route for free.
-
-   The default labels are rendered through independent @if blocks rather than a `??` in C#, because
-   LocalizationTests harvests only the literal localizer indexer occurrences it can see in markup: a
-   default composed in the @code block would make both keys look unreferenced and fail the
-   closed-catalogue test. *@
+@* Default labels use independent if-blocks, not ?? in code: LocalizationTests only sees literal
+   localizer keys in markup. *@
 
 <DtDialog @ref="_dialog" Title="@Title" OnClosed="OnDialogClosedAsync">
     <ChildContent>
@@ -44,38 +36,27 @@
 @code {
     private DtDialog? _dialog;
 
-    /// <summary>
-    /// True once this prompt's confirm action has been taken, so a second click - or a click and
-    /// then the dialog's own close event - cannot delete the same row twice. Reset when the prompt
-    /// is opened again.
-    /// </summary>
+    // Guards against a double click, or a click then the close event, confirming twice.
     private bool _confirmed;
 
-    /// <summary>The prompt's heading, already localized by the screen that opens it.</summary>
     [Parameter]
     public string? Title { get; set; }
 
-    /// <summary>What is about to happen, already localized by the screen that opens it.</summary>
     [Parameter]
     public string? Message { get; set; }
 
-    /// <summary>Overrides the confirm action's label. Null takes the shared default.</summary>
     [Parameter]
     public string? ConfirmLabel { get; set; }
 
-    /// <summary>Overrides the cancel action's label. Null takes the shared default.</summary>
     [Parameter]
     public string? CancelLabel { get; set; }
 
-    /// <summary>Raised exactly once per confirmation, and never for a cancellation.</summary>
     [Parameter]
     public EventCallback OnConfirmed { get; set; }
 
-    /// <summary>Raised when the prompt closes, however it was dismissed.</summary>
     [Parameter]
     public EventCallback OnClosed { get; set; }
 
-    /// <summary>Opens the prompt.</summary>
     public async Task ShowAsync()
     {
         _confirmed = false;
@@ -86,7 +67,6 @@
         }
     }
 
-    /// <summary>Closes the prompt without confirming.</summary>
     public async Task CloseAsync()
     {
         if (_dialog is not null)
@@ -104,8 +84,7 @@
 
         _confirmed = true;
 
-        // Closed first: the callback may navigate, and a dialog left open across a navigation is a
-        // modal nobody can reach.
+        // Closed first: the callback may navigate, and a dialog left open across navigation is unreachable.
         await CloseAsync();
         await OnConfirmed.InvokeAsync();
     }

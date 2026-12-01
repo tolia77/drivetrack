@@ -1,20 +1,15 @@
 @inject IStringLocalizer<UiText> Localizer
 @inject NavigationManager Navigation
 @implements IDisposable
-@* The single handler for an expired session. No screen implements its own - one place
-   recognises AUTH_UNAUTHENTICATED, says so in Ukrainian and offers the way back to sign-in.
-   Which notice a failure gets is SessionExpiry.NoticeKey, so the choice can be asserted directly
-   rather than by matching this file's text. Two independent @if blocks rather than if/else: an
-   `else` at markup level reads as a rendered English word to the localization source scan. *@
+@* Two independent if-blocks rather than if/else: a markup-level else reads as an English word to
+   the localization source scan. *@
 
 <ErrorBoundary @ref="_boundary">
     <ChildContent>
         @ChildContent
     </ChildContent>
     <ErrorContent Context="failure">
-        @* Read once into a local: the localization source scan strips a Razor expression up to its
-           first closing bracket, so a nested call inside the @if condition would leave the
-           comparison behind as a rendered English fragment. *@
+        @* Read into a local: the localization scan strips an expression at its first closing bracket. *@
         @{
             var notice = SessionExpiry.NoticeKey(failure);
         }
@@ -36,14 +31,9 @@
 
     private ErrorBoundary? _boundary;
 
-    /// <summary>
-    /// An ErrorBoundary latches, and MainLayout holds this one for the life of the circuit - so
-    /// without recovering it, one failure would replace every later screen's content with the notice
-    /// as well. Recovering on navigation makes the notice belong to the screen that raised it.
-    /// </summary>
+    // ErrorBoundary latches and this one lives for the circuit, so recover on navigation.
     protected override void OnInitialized() => Navigation.LocationChanged += Recover;
 
-    /// <inheritdoc />
     public void Dispose() => Navigation.LocationChanged -= Recover;
 
     private void Recover(object? sender, LocationChangedEventArgs args) =>

@@ -1,17 +1,3 @@
-/*
-    ConnectionDock, in the element the framework owns. Every palette value is a
-    `--dt-*` token and the depth is `z-dock`, which the palette declares for this and for the
-    circuit-failure bar and for nothing else: a connection that has gone is the one thing that
-    outranks whatever is on screen.
-
-    The literals left are geometry - the panel's width, the dot's box, the dock's offset from the
-    foot of the screen - and the transition timings, which are behaviour.
-*/
-
-/*
-    The visibility machinery is the framework's and is untouched: Blazor writes the state onto the
-    element as a class, and these rules decide which sentence that state shows.
-*/
 .components-reconnect-first-attempt-visible,
 .components-reconnect-repeated-attempt-visible,
 .components-reconnect-failed-visible,
@@ -33,10 +19,6 @@
     display: block;
 }
 
-
-/*
-    The give-up shape: a dialog, because there is nothing left on the page to read.
-*/
 #components-reconnect-modal {
     background-color: var(--dt-surface-card);
     color: var(--dt-ink);
@@ -63,12 +45,7 @@
     opacity: 1;
 }
 
-/*
-    The retrying shape: a dock. Same element, opened without the modal flag by the module beside
-    this file, so the page underneath stays readable and reachable - which is the one rule the
-    design states about it. Declared after the dialog rules so it wins on order rather than by
-    being written more specifically than it has to be.
-*/
+/* The retrying dock: opened non-modal by the module, and declared after the dialog rules to win on order. */
 #components-reconnect-modal.components-reconnect-show,
 #components-reconnect-modal.components-reconnect-retrying {
     position: fixed;
@@ -85,7 +62,6 @@
     z-index: var(--dt-z-dock);
 }
 
-/* No scrim while it is only a dock: a dimmed page is a page the product has taken away. */
 #components-reconnect-modal.components-reconnect-show::backdrop,
 #components-reconnect-modal.components-reconnect-retrying::backdrop {
     background-color: transparent;
@@ -118,11 +94,7 @@
     }
 }
 
-/*
-    Reduced motion: no fade. Removing the animation alone is not enough - the dialog's resting
-    state is `opacity: 0`, which the fade-in's fill is what lifts - so the open dialog and its
-    scrim are stated fully opaque here, or the dialog would open invisible.
-*/
+/* The resting state is opacity 0 and the fade-in lifts it, so without animation it must be set opaque. */
 @media (prefers-reduced-motion: reduce) {
     #components-reconnect-modal,
     #components-reconnect-modal[open],
@@ -149,10 +121,7 @@
     text-align: center;
 }
 
-/*
-    The mark that says the circuit is working on it. Amber, because it is the one step in the
-    palette that holds on `nav-bg` - the same reason the navigation's focus ring is that colour.
-*/
+/* focus-ring-on-dark is the one palette step that holds on nav-bg. */
 .components-reconnect-dot {
     flex: none;
     width: 0.625rem;
@@ -161,7 +130,6 @@
     background-color: var(--dt-focus-ring-on-dark);
 }
 
-/* Retrying is a plain, non-destructive action, so it takes the edit accent. */
 #components-reconnect-modal button {
     border: 0;
     background-color: var(--dt-action-edit);
@@ -171,7 +139,7 @@
     min-height: var(--dt-control-height);
 }
 
-    /* Pointer devices only: on a touch screen `:hover` sticks to whatever was last tapped. */
+    /* Pointer devices only: on touch screens :hover sticks after a tap. */
     @media (hover: hover) {
         #components-reconnect-modal button:hover {
             background-color: var(--dt-action-edit-hover);

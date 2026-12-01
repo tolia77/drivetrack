@@ -1,11 +1,4 @@
-/*
-    A picture, not interface: the artboard's own colours and positions (see DesignTokenTests'
-    exemption). The photo covers its box, framed low so the van and the road stay in view and the
-    bright sky gives way; the scrim darkens it most behind the words on the left and least on the
-    right, where the scene stands, and a band across the top keeps the header's light inks readable
-    over that sky. On a phone the words run the whole width, so the scrim is one flat tone and the
-    photo is framed on the van, right of centre.
-*/
+/* Illustration: literal colours and sizes are exempt from the design-token rule. */
 
 .dt-pic-hero-photo {
     position: absolute;
@@ -46,7 +39,6 @@
     }
 }
 
-/* A picture, not text: nothing in it can be selected or dragged out, as nothing in an image can. */
 .dt-pic-hero-photo {
     -webkit-user-select: none;
     user-select: none;

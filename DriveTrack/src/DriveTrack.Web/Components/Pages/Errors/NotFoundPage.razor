@@ -3,22 +3,13 @@
 @using DriveTrack.Web.Resources
 @using Microsoft.AspNetCore.Components.Endpoints
 @using Microsoft.Extensions.Localization
-@* Rendered statically: with prerendering off an interactive not-found page is
-   an empty shell until a circuit connects.
-
-   An <h1> rather than the scaffold's <h3>, because `FocusOnNavigate Selector="h1"` in
-   Routes.razor looks for one and found nothing here - so a keyboard user landing on this page kept
-   whatever focus the previous screen had. The link back is the other half: a dead end with no way
-   out is what the baseline shipped. *@
+@* Static: with prerendering off an interactive not-found page is an empty shell until a circuit connects.
+   An <h1> because FocusOnNavigate in Routes.razor looks for one. *@
 @attribute [ExcludeFromInteractiveRouting]
 @inject IStringLocalizer<UiText> Localizer
 
 <PageTitle>@Localizer["NotFoundTitle"]</PageTitle>
 
-@* The shared heading row, the same one AccessDenied and every signed-in screen carry. The glyph
-   belongs inside it here for the same reason: it reports the status, and "nothing here" is the
-   whole of what this page has to say. `mb-4` owns the gap under the row, because
-   `.dt-page-head h1` zeroes the heading's own margin. *@
 <div class="dt-page-head mb-4">
     <h1 class="dt-type-h1">
         <Icon Name="IconName.NotFound" />@Localizer["NotFoundTitle"]

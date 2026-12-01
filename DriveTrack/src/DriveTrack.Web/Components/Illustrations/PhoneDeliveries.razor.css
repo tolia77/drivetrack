@@ -1,10 +1,4 @@
-/*
-    A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption).
-    `::deep` for the rating, which DtRatingDisplay draws.
-
-    The phone is a fixed 272 by 548 - narrower than the smallest column it is ever given, so it
-    never has to shrink - on a tinted grid that spans the column behind it.
-*/
+/* Illustration: literal colours and sizes are exempt from the design-token rule. ::deep for the rating DtRatingDisplay draws. */
 
 .dt-pic-phonewrap {
     position: relative;
@@ -135,7 +129,6 @@
     font-size: 12px;
 }
 
-/* A picture, not text: nothing in it can be selected, as nothing in an image can. */
 .dt-pic-phonewrap {
     -webkit-user-select: none;
     user-select: none;

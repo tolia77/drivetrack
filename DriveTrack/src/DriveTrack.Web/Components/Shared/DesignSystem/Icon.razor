@@ -1,16 +1,5 @@
-@* The one icon set. The design system's 31 line glyphs, drawn on a 24px grid and rendered
-   inline, so an action's glyph costs no webfont, no sprite request and no third stylesheet link -
-   App.razor is pinned to exactly two.
-
-   The paint is declared once, on the wrapper: `fill="none"` and `stroke="currentColor"`, which is
-   the only colour keyword the design-token scanner allows. Every glyph is therefore an outline in
-   the colour of the text it sits beside, and follows a token wherever it is placed - including onto
-   the dark navigation. `stroke-width` and the round caps live here too rather than on each path, so
-   thirty-one glyphs cannot drift into thirty-one weights.
-
-   Path data is transcribed from `design-system/assets/Icons/icons.json`. Independent @if blocks
-   rather than a switch expression in markup: an `else` reads to the localization scan as a rendered
-   English word, and the conditions are mutually exclusive anyway. *@
+@* Path data is transcribed from design-system/assets/Icons/icons.json. Paint is set once on the
+   wrapper; currentColor is the only colour keyword the design-token scan allows. *@
 
 <svg class="dt-icon"
      viewBox="0 0 24 24"
@@ -163,8 +152,6 @@
     {
         <path d="M8 10l4-4 4 4M8 14l4 4 4-4" />
     }
-    @* The two halves of the stacked pair above, drawn one at a time: the sorted column keeps the
-       glyph in the same box and at the same weight, so only its direction changes. *@
     @if (Name == IconName.SortAscending)
     {
         <path d="M7 14l5-5 5 5" />
@@ -185,7 +172,6 @@
 </svg>
 
 @code {
-    /// <summary>Which glyph to draw. A closed enum, so a typo is a build error.</summary>
     [Parameter]
     [EditorRequired]
     public IconName Name { get; set; }

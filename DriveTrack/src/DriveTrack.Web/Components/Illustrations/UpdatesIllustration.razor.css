@@ -1,5 +1,4 @@
-/* A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption).
-   `::deep` for the glyphs, which the Icon component draws. */
+/* Illustration: literal colours and sizes are exempt from the design-token rule. ::deep for the glyphs the Icon component draws. */
 
 .dt-pic-mails {
     display: flex;
@@ -64,7 +63,6 @@
     color: #145c2c;
 }
 
-/* A picture, not text: nothing in it can be selected, as nothing in an image can. */
 .dt-pic-mails {
     -webkit-user-select: none;
     user-select: none;

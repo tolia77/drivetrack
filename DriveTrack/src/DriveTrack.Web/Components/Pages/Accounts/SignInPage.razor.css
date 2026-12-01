@@ -1,16 +1,3 @@
-/*
-    The one thing this screen asks about its own shape: how wide the sign-in card is allowed to get.
-    Everything else about the panel is shared with the register screen and lives in the theme, as
-    `dt-auth-panel`.
-
-    A figure rather than a token: the artboard draws 420px, and this is one screen's geometry rather
-    than a value the palette names. `max-width` rather than `width`, so below the bound the panel is
-    whatever the viewport leaves it.
-
-    No `::deep`. The wrapper is this screen's own element and carries this file's scope attribute;
-    the card inside it is DtCard's and carries DtCard's.
-*/
-
 .dt-sign-in-panel {
     max-width: 26.25rem;
 }

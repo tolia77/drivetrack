@@ -1,17 +1,6 @@
 @page "/dashboard"
-@* The day at a glance, for the two roles that run dispatch - and the screen both of them land on.
-   Built to the "Dashboard · dispatcher" artboard from real rows only: every figure is a count or a
-   short list IDashboardService derives from what is already stored.
-
-   The Roles argument routes a wrong role to /access-denied rather than into an error boundary. It is
-   a convenience, not the decision: IAccessGuard.RequireRole inside the service settles it, and runs
-   whether or not this screen was ever rendered.
-
-   Whether the caller takes part in chat is the service's answer, not this screen's: a view with no
-   conversations is an administrator's, and it draws neither the Conversations action nor the card.
-
-   The @@if blocks are independent rather than if/else chains: an `else` at markup level reads to
-   the localization source scan as a rendered English word. *@
+@* Roles on [Authorize] only route a wrong role to /access-denied; IAccessGuard in the service decides.
+   Independent @@if blocks, not else: the localization scan reads a markup-level else as text. *@
 @attribute [Authorize(Roles = "Dispatcher,Admin")]
 @using System.Globalization
 @inject IDashboardService Dashboards
@@ -66,8 +55,6 @@
             <DtCard Class="dt-dashboard-tile dt-dashboard-tile--duty">
                 <span class="dt-dashboard-tile__label"><Icon Name="IconName.Drivers" />@Localizer["DashboardDriversOnDuty"]</span>
                 <span class="dt-dashboard-tile__value">@OnDuty(view)</span>
-                @* Omitted rather than worded when nobody is on duty: "no shift" is already what the
-                   figure above it says. *@
                 @if (view.FirstOpenShiftStartedAt is { } firstShift)
                 {
                     <span class="dt-dashboard-tile__hint">@FirstShift(firstShift)</span>
@@ -75,8 +62,6 @@
             </DtCard>
         </div>
 
-        @* Only when there is something to do about it. A warning on a day with nothing wrong is a
-           warning nobody reads on the day there is. *@
         @if (view.Overdue > 0 || view.UnassignedOpen > 0)
         {
             <div class="dt-dashboard__warning">
@@ -86,18 +71,10 @@
             </div>
         }
 
-        @* Two columns, each its own stack, rather than rows of pairs. A row is as tall as its taller
-           card, so pairing a short card with a long one left a hole under the short one - and on a
-           quiet day every card is short in a different way. Stacked, each column grows by itself and
-           the gap between any two cards is the same. The lists that run long - today's deliveries
-           and the activity - take the wide column; the short ones share the narrow one. An
-           administrator, who takes no part in chat, simply has one card fewer on that side. *@
         <div class="dt-dashboard__columns">
             <div class="dt-dashboard__column dt-dashboard__column--main">
                 <DtCard Title="@Localizer["DashboardToday"]" Icon="IconName.Deliveries" Class="dt-dashboard-today">
                     <Actions>
-                        @* Not "0 of 1" on a day nothing starts: the sentence below already says so,
-                           and a count of nothing beside it read like a fault. *@
                         @if (view.Today.Count > 0)
                         {
                             <span class="dt-dashboard__meta">@TodayCount(view)</span>
@@ -308,26 +285,19 @@
 </div>
 
 @code {
-    /// <summary>Between the parts of one line - a vehicle's model and plate, a review's byline.</summary>
     private const string Dot = " · ";
 
-    /// <summary>The hour the greeting turns from morning to afternoon, local time.</summary>
     private const int Noon = 12;
 
-    /// <summary>The hour it turns from afternoon to evening.</summary>
     private const int Evening = 18;
 
     private DashboardView? _view;
     private IReadOnlyList<ScreenFailure> _failures = [];
     private bool _loading = true;
 
-    /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        // The circuit outlives the request that opened it, so the cookie can be gone by the time a
-        // screen calls a service. Raising the contract's own code here puts that case through
-        // the single session-expiry boundary instead of a per-screen redirect, as every other
-        // screen does.
+        // The circuit outlives the request, so the cookie may be gone; raising the code routes it through the session-expiry boundary.
         if (!Caller.IsAuthenticated)
         {
             throw new ForbiddenException(
@@ -341,8 +311,7 @@
         }
         catch (DriveTrackException failure)
         {
-            // A read that was refused or failed leaves the banner and nothing else: a page of
-            // zeros would read as a quiet day rather than as a dashboard that could not load.
+            // No partial view on failure: a page of zeros would read as a quiet day.
             _failures = FailureKeys.For(failure);
             _view = null;
         }
@@ -352,7 +321,6 @@
         }
     }
 
-    /// <summary>"Good morning, Iryna", by the local hour the view was read at.</summary>
     private string Greeting(DashboardView view)
     {
         var hour = view.LocalNow.Hour;
@@ -366,7 +334,6 @@
         return string.Format(CultureInfo.CurrentCulture, format, view.FirstName);
     }
 
-    /// <summary>The date line under the greeting: the day, then the two figures dispatch runs on.</summary>
     private string Summary(DashboardView view) =>
         string.Format(
             CultureInfo.CurrentCulture,
@@ -399,7 +366,6 @@
             Localizer["DashboardFirstShift"].Value,
             When(startedAt));
 
-    /// <summary>The warning's sentence: only the clauses whose count is not zero.</summary>
     private string Warning(DashboardView view)
     {
         var clauses = new List<string>(2);
@@ -423,7 +389,6 @@
         return string.Join(" ", clauses);
     }
 
-    /// <summary>"Next 5 of 18": how many of the open deliveries this card is showing.</summary>
     private string TodayCount(DashboardView view) =>
         string.Format(
             CultureInfo.CurrentCulture,
@@ -439,10 +404,6 @@
             ? model + Dot + plate
             : Localizer["NoVehicle"].Value;
 
-    /// <summary>
-    /// The row's two letters: the first of each name, upper-cased in the culture being read - the
-    /// same two the navigation's own avatar draws for the caller.
-    /// </summary>
     private static string Initials(string name) =>
         string.Concat(
                 name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -450,10 +411,6 @@
                     .Select(part => part[..1]))
             .ToUpper(CultureInfo.CurrentCulture);
 
-    /// <summary>
-    /// The entry's glyph, keyed on the same kind the line's words are, so the mark and the words
-    /// never disagree. The glyphs are DtTimelineEntry's.
-    /// </summary>
     private static IconName Glyph(DashboardActivity entry) => entry.Kind switch
     {
         DashboardActivityKind.Created => IconName.Create,
@@ -470,7 +427,6 @@
             "No glyph is defined for this kind of entry."),
     };
 
-    /// <summary>What the entry recorded, as one short line.</summary>
     private string What(DashboardActivity entry) => entry.Kind switch
     {
         DashboardActivityKind.Created => Localizer["DashboardActivityCreated"].Value,
@@ -482,15 +438,11 @@
             "No activity line is defined for this kind of entry."),
     };
 
-    /// <summary>
-    /// What was said about the entry, or - when nothing was - which delivery it was about.
-    /// </summary>
     private static string? ContextOf(DashboardActivity entry) =>
         entry.Note ?? (entry.Dropoff is { } dropoff ? LocationText.Describe(dropoff) : null);
 
     private static bool HasContext(DashboardActivity entry) => ContextOf(entry) is not null;
 
-    /// <summary>A status's word, from the same four keys DeliveryStatusLabel renders.</summary>
     private string StatusOf(DeliveryStatus? status) => status switch
     {
         DeliveryStatus.Pending => Localizer["StatusPending"].Value,
@@ -513,7 +465,6 @@
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No word is defined for this role."),
     };
 
-    /// <summary>"Next service 20.10.2026 · 61 480 km".</summary>
     private string Service(DashboardVehicle vehicle)
     {
         var due = vehicle.NextMaintenanceDate is { } date
@@ -531,7 +482,6 @@
         return due + Dot + mileage;
     }
 
-    /// <summary>"Andrii Shevchuk about Taras Melnyk · 22.10.2026 10:20", or the client alone.</summary>
     private string Byline(DashboardReview review)
     {
         var who = review.DriverName is { Length: > 0 } driver
@@ -545,9 +495,5 @@
         return who + Dot + When(review.CreatedAt);
     }
 
-    /// <summary>
-    /// An instant in local time, in the "g" every other screen renders one with (storage is at
-    /// offset zero, and the conversion happens here, in the presentation layer).
-    /// </summary>
     private static string When(DateTimeOffset instant) => CellText.Moment(instant.ToLocalTime());
 }

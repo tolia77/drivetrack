@@ -1,27 +1,8 @@
 @using System.Globalization
 @inject IStringLocalizer<UiText> Localizer
 
-@* The language switch, offered to every caller including an anonymous one - somebody who
-   cannot read a page cannot sign in to change anything.
-
-   A real form posting to /set-culture rather than an @onclick handler, and that is not a style
-   choice: the language is carried by a cookie, and a Blazor Server component cannot write one. By
-   the time its circuit is live the response that would have carried Set-Cookie finished long ago.
-   So this copies the sign-out idiom exactly - method="post", an antiforgery token, and a full-page
-   navigation that comes back in the other language.
-
-   The design draws it as the Select component: a native <select> whose change submits its form. A
-   plain DOM attribute rather than an @onchange handler, for the reason the menu's disclosure is a
-   <details>: three screens render the navigation with no circuit behind them.
-
-   Each language is named by its own short code, identical in both catalogues, so a reader who
-   cannot read the page can still find their own language on it.
-
-   One component for the places the switch is drawn - the navigation's foot and the landing page's
-   footer - so the form the endpoint expects is written once; DtLanguageMenu draws the same form as
-   a menu for the white headers. Where it comes back to is the caller's answer rather than this
-   component's: the navigation follows the route it is on, and the landing page is always the
-   root. *@
+@* A form, not an event handler: a live Blazor Server circuit cannot write the culture cookie, and
+   some screens render the navigation with no circuit at all. *@
 
 <form class="dt-lang" method="post" action="/set-culture">
     <AntiforgeryToken />
@@ -34,14 +15,10 @@
 </form>
 
 @code {
-    /// <summary>
-    /// The base-relative address the switch comes back to, starting with a slash. The endpoint
-    /// refuses anything that is not local and sends the caller to the root instead.
-    /// </summary>
+    // Must be local: the endpoint redirects anything else to the root.
     [Parameter, EditorRequired]
     public string ReturnUrl { get; set; } = "/";
 
-    /// <summary>The surface the switch sits on. Dark unless the caller says otherwise.</summary>
     [Parameter]
     public DtLanguageTone Tone { get; set; } = DtLanguageTone.Dark;
 
@@ -54,9 +31,7 @@
             "No select class is defined for this tone."),
     };
 
-    // The current language, read from the culture the request resolved to rather than from the
-    // cookie: the cookie may hold a value the supported list refused, and what the user is actually
-    // reading is what the marker has to agree with.
+    // From the resolved culture, not the cookie: the cookie may hold an unsupported value.
     private static bool IsUkrainian =>
         string.Equals(
             CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,

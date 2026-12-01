@@ -1,21 +1,7 @@
 @inject IStringLocalizer<UiText> Localizer
 
-@* Pagination: the bar under every DataTable - the range shown, the total, rows per page, and the
-   pages (design system, components/Pagination).
-
-   Two bars, and the stylesheet shows one. The desktop bar carries the range, the size select and the
-   numbered pages; the phone bar carries Previous, "Сторінка X з Y" and Next at touch-target height.
-   Which one is on screen is `_theme.scss`'s decision, made at the same breakpoint and on the same
-   `dt-table-cards` wrapper that turns the table above into cards, so the bar and the rows always
-   change shape together. The hidden one is `display: none`, which takes it out of the
-   accessibility tree as well as off the screen.
-
-   Nothing here fetches or counts. The screen owns the request and hands this bar the page it last
-   received; while the next one loads the bar keeps those numbers and disables every button in it,
-   so a second click cannot ask for a page relative to one that has not arrived yet.
-
-   The @if blocks are independent rather than if/else chains: an `else` at markup level reads to
-   the localization source scan as a rendered English word. *@
+@* Two bars; _theme.scss shows one per breakpoint. Independent if-blocks rather than if/else: a
+   markup-level else reads as an English word to the localization source scan. *@
 
 @if (Total > 0)
 {
@@ -69,8 +55,6 @@
         }
     </nav>
 
-    @* The phone bar. One page is the status line alone - "info part only" - because two disabled
-       buttons a thumb can reach and do nothing with are worse than no buttons at all. *@
     <nav class="dt-pager dt-pager--phone" aria-label="@Label">
         @if (PageCount > 1)
         {
@@ -91,47 +75,37 @@
 }
 
 @code {
-    /// <summary>Stamps each bar's size select with an id of its own, so its label can point at it.</summary>
     private static int _instances;
 
     private readonly string _sizeId = "dt-pager-size-"
         + Interlocked.Increment(ref _instances).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>How many rows the whole filtered list holds. Zero draws no bar at all.</summary>
     [Parameter]
     public int Total { get; set; }
 
-    /// <summary>The offset the page on screen was read at.</summary>
     [Parameter]
     public int Offset { get; set; }
 
-    /// <summary>The page size the page on screen was read with.</summary>
     [Parameter]
     public int Limit { get; set; } = TableQuery.DefaultPageSize;
 
-    /// <summary>How many rows the page on screen actually holds.</summary>
     [Parameter]
     public int Count { get; set; }
 
-    /// <summary>True while the next page loads: every button in the bar is disabled.</summary>
     [Parameter]
     public bool Disabled { get; set; }
 
-    /// <summary>The list's noun after a count of one, in the case the range sentence needs.</summary>
     [Parameter]
     [EditorRequired]
     public string? CountOne { get; set; }
 
-    /// <summary>The list's noun after any other count. Also names the bar for a screen reader.</summary>
     [Parameter]
     [EditorRequired]
     public string? CountMany { get; set; }
 
-    /// <summary>A page number was chosen, one-based.</summary>
     [Parameter]
     public EventCallback<int> OnPage { get; set; }
 
-    /// <summary>A page size was chosen. The screen returns to page one with it.</summary>
     [Parameter]
     public EventCallback<int> OnPageSize { get; set; }
 
@@ -143,20 +117,14 @@
 
     private IReadOnlyList<int?> Window => PageWindow.For(Current, PageCount);
 
-    /// <summary>
-    /// Previous is disabled on the first page and while a page loads - never hidden, so the bar does
-    /// not change shape under the reader's thumb at the ends. A property rather than an expression
-    /// in the attribute: a comparison operator inside an attribute closes the tag as far as the
-    /// localization source scan is concerned.
-    /// </summary>
+    // Properties, not attribute expressions: a comparison operator inside an attribute closes the tag
+    // for the localization source scan.
     private bool AtFirst => Disabled || Current <= 1;
 
-    /// <summary>Next's half of <see cref="AtFirst"/>.</summary>
     private bool AtLast => Disabled || Current >= PageCount;
 
     private string Label => Format(Localizer["PagerLabel"], CountMany);
 
-    /// <summary>"41–50 з 86 доставок": the rows on screen, and the whole set they were cut from.</summary>
     private string Range => Format(
         Localizer["PagerRange"],
         Count == 0 ? 0 : Offset + 1,
@@ -168,7 +136,6 @@
 
     private string PageLabel(int page) => Format(Localizer["PagerPage"], page);
 
-    /// <summary>ARIA's token for the page on screen, and no attribute at all on the others.</summary>
     private string? CurrentMarker(int page) => page == Current ? "page" : null;
 
     private Func<Task> GoHandler(int page) => () => GoAsync(page);
@@ -197,11 +164,7 @@
         await OnPageSize.InvokeAsync(size);
     }
 
-    /// <summary>
-    /// A catalogue sentence with its figures written in. The format is resolved as a plain lookup
-    /// so the key stays a literal the closed-catalogue test can see; the figures are formatted in
-    /// the reader's own culture.
-    /// </summary>
+    // The format is a plain lookup so the key stays a literal the closed-catalogue test can see.
     private static string Format(LocalizedString format, params object?[] values) =>
         string.Format(System.Globalization.CultureInfo.CurrentCulture, format.Value, values);
 }

@@ -1,25 +1,9 @@
-// The signature pad's behaviour, confined to the component's own module.
-//
-// Pointer events rather than mouse and touch events: one set of listeners covers a finger, a stylus
-// and a mouse, and setPointerCapture keeps a stroke attached to the canvas when the finger leaves
-// it mid-signature - which on a phone is most strokes.
-//
-// State lives in a WeakMap against the element rather than in module-level variables, so two pads on
-// one screen do not draw into each other's stroke, and a removed element takes its state with it.
-//
-// The component's own reference is part of that state. `marked` is the flag this module already kept
-// and never told .NET about, so the pad had no way to draw the design's signed state: the stroke
-// happens here and the markup is rendered there. One message per signature closes that gap - the
-// transition is reported, never the movement, so a name written quickly with a finger is one call up
-// the circuit rather than one per pointermove.
+// Pointer events cover finger, stylus and mouse; pointer capture keeps a stroke attached when it
+// leaves the canvas. State is per element in a WeakMap so two pads never share a stroke.
+// The first inked move is reported to .NET once, never every move.
 
 const pads = new WeakMap();
 
-/**
- * Prepares the canvas and wires the drawing listeners.
- * @param {HTMLCanvasElement} element The canvas element.
- * @param {object} [component] The .NET component to report the first stroke to.
- */
 export function attach(element, component) {
     if (!element || pads.has(element)) {
         return;
@@ -28,9 +12,7 @@ export function attach(element, component) {
     const context = element.getContext("2d");
     const state = { context, component, drawing: false, marked: false, lastPoint: null, listeners: {} };
 
-    // The backing store is sized from the laid-out box and the device pixel ratio. Without this the
-    // canvas defaults to 300x150 regardless of its CSS size, and the drawing arrives stretched and
-    // offset from the finger that made it.
+    // Without sizing the backing store, a canvas defaults to 300x150 and strokes drift from the finger.
     resize(element, state);
 
     context.lineWidth = 2;
@@ -38,25 +20,18 @@ export function attach(element, component) {
     context.lineJoin = "round";
     context.strokeStyle = readInk(element);
 
-    // The box is passed in rather than read here, so a move carrying a dozen coalesced samples
-    // forces one layout read rather than a dozen.
+    // The box is passed in so many coalesced samples cost one layout read.
     const point = (event, box = element.getBoundingClientRect()) =>
         ({ x: event.clientX - box.left, y: event.clientY - box.top });
 
     const onDown = (event) => {
         state.drawing = true;
 
-        // A press alone marks nothing. A bare tap leaves no ink on the canvas, and a pad that called
-        // itself signed over an empty canvas would send a blank PNG the validator accepts and nobody
-        // can read. The pad is marked by the first move that actually puts ink down.
+        // A press alone marks nothing: a bare tap leaves no ink and would send a blank PNG.
         state.lastPoint = point(event);
 
-        // The stroke follows the pointer off the element and back, which is what makes a signature
-        // drawn quickly with a finger one line rather than several.
         element.setPointerCapture(event.pointerId);
 
-        // Stops the browser treating the drag as a scroll or a text selection. touch-action in the
-        // stylesheet covers the common case; this covers the rest.
         event.preventDefault();
     };
 
@@ -65,10 +40,8 @@ export function attach(element, component) {
             return;
         }
 
-        // Coalesced events are the points the browser gathered between two animation frames. Drawing
-        // only the dispatched one turns a quick curve into a polygon; drawing every one keeps it a
-        // curve. Each segment is its own short path from the previous point, so one stroke() costs
-        // the same however long the signature has grown.
+        // Draw every coalesced sample so fast curves stay curves; each segment is its own short path
+        // so stroke() cost does not grow with the signature.
         const samples = event.getCoalescedEvents?.() ?? [event];
         const box = element.getBoundingClientRect();
         let inked = false;
@@ -77,8 +50,7 @@ export function attach(element, component) {
             const next = point(sample, box);
             const from = state.lastPoint ?? next;
 
-            // A move that goes nowhere - a finger's jitter at the point it pressed - draws nothing,
-            // and must not be what marks the pad.
+            // Jitter at the press point draws nothing and must not mark the pad.
             if (next.x === from.x && next.y === from.y) {
                 continue;
             }
@@ -92,9 +64,6 @@ export function attach(element, component) {
             inked = true;
         }
 
-        // Reported on the transition only, and only once ink is actually down. Every later move
-        // finds the flag already set and says nothing, which is what keeps this one message per
-        // signature rather than one per pointermove on a pad somebody is still writing on.
         if (inked && !state.marked) {
             state.marked = true;
 
@@ -127,16 +96,10 @@ export function attach(element, component) {
     pads.set(element, state);
 }
 
-/**
- * The drawing as base64-encoded PNG, or null when nothing has been drawn.
- * @param {HTMLCanvasElement} element The canvas element.
- * @returns {string|null} The base64 payload, without the data URL prefix.
- */
 export function read(element) {
     const state = element && pads.get(element);
 
-    // An untouched pad answers null rather than a blank image. A transparent PNG is a file the
-    // validator would accept and nobody could read, which is worse than no signature at all.
+    // Null rather than a blank PNG, which the validator would accept.
     if (!state || !state.marked) {
         return null;
     }
@@ -147,29 +110,12 @@ export function read(element) {
     return comma < 0 ? null : url.slice(comma + 1);
 }
 
-/**
- * Whether anything has been drawn on the pad.
- *
- * The same flag `read()` decides on, published so the component can render the design's signed state
- * from the browser's own answer instead of keeping a second copy of it in C#. A second copy is free
- * to disagree with the bytes on the canvas - a pad reading "empty" over a stroke, or the reverse -
- * and which of the two is right would then be decided by whichever was written last.
- * @param {HTMLCanvasElement} element The canvas element.
- * @returns {boolean} True once there is a stroke on the pad.
- */
 export function marked(element) {
     const state = element && pads.get(element);
 
     return Boolean(state && state.marked);
 }
 
-/**
- * Wipes the pad.
- *
- * Nothing is reported back: this is called FROM .NET, which reads `marked` itself once the wipe has
- * happened. Calling in would be the component telling itself what it had just asked for.
- * @param {HTMLCanvasElement} element The canvas element.
- */
 export function clear(element) {
     const state = element && pads.get(element);
 
@@ -180,17 +126,11 @@ export function clear(element) {
     state.context.clearRect(0, 0, element.width, element.height);
     state.marked = false;
 
-    // A wipe in the middle of a stroke ends that stroke: without this the next move would draw a
-    // line from a point on the canvas that no longer exists, and mark the pad again with it.
+    // End any stroke in progress, or the next move would draw from a wiped point and re-mark the pad.
     state.drawing = false;
     state.lastPoint = null;
 }
 
-/**
- * Releases the listeners. Called from DisposeAsync, so a dialog opened and closed repeatedly does
- * not leave a stack of handlers behind on a detached element.
- * @param {HTMLCanvasElement} element The canvas element.
- */
 export function detach(element) {
     const state = element && pads.get(element);
 
@@ -206,59 +146,30 @@ export function detach(element) {
     pads.delete(element);
 }
 
-/**
- * Tells the component that the pad has been marked.
- *
- * Fire and forget, with the rejection swallowed. The circuit can go away between a finger touching
- * the glass and the message arriving, and an unhandled rejection on a pad somebody is still drawing
- * on would be a console error about a signature that is going perfectly well - the drawing itself
- * does not depend on the server hearing about it.
- * @param {object} state The pad's state.
- */
 function report(state) {
     if (!state.component) {
         return;
     }
 
     state.component.invokeMethodAsync("NotifyMarkedAsync").catch(() => {
-        // The circuit is gone. There is nothing left to tell, and nothing here to do about it.
+        // The circuit is gone; the drawing does not depend on the server hearing about it.
     });
 }
 
-/**
- * Sizes the backing store to the laid-out box, scaled for the device pixel ratio so the line is
- * crisp on a phone rather than a blurred approximation of one.
- * @param {HTMLCanvasElement} element The canvas element.
- * @param {object} state The pad's state.
- */
 function resize(element, state) {
     const box = element.getBoundingClientRect();
     const ratio = window.devicePixelRatio || 1;
 
-    // A zero-width box happens when the pad is inside a dialog that has not been shown yet. Falling
-    // back to the attribute size keeps the canvas usable instead of leaving it one pixel wide.
+    // Zero inside a not-yet-shown dialog: fall back to the attribute size.
     element.width = Math.max(1, Math.round((box.width || element.clientWidth || 300) * ratio));
     element.height = Math.max(1, Math.round((box.height || element.clientHeight || 150) * ratio));
 
     state.context.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
 
-/**
- * The ink colour, read from the design token the stylesheet publishes rather than written here.
- * The design-token rule keeps literal palette values out of everything but the token file, and a
- * canvas stroke is as visible as a border.
- *
- * `signature-ink` rather than the body text colour: the two carry the same value today, but a
- * signature is a mark on a pad rather than text on a surface, and the palette names it separately
- * so it can be changed without repainting every sentence in the app.
- * @param {HTMLCanvasElement} element The canvas element.
- * @returns {string} A CSS colour.
- */
 function readInk(element) {
     const value = getComputedStyle(element).getPropertyValue("--dt-signature-ink").trim();
 
-    // currentColor is not a value a canvas context understands, so the computed text colour is the
-    // fallback when the token is not resolvable - which is what a test harness with no stylesheet
-    // sees.
+    // A canvas does not understand currentColor; fall back to the computed text colour.
     return value || getComputedStyle(element).color;
 }

@@ -1,15 +1,4 @@
-/*
-    A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption).
-
-    The artboard draws the scene 600 by 520 with everything placed absolutely inside it. Here it
-    keeps that shape but not that size - the box is as wide as its column allows, up to 600px, and
-    the map and the floating cards are placed in proportions of it - so the scene shrinks with the
-    hero's column instead of pushing the page sideways.
-
-    Below the phone breakpoint the overlapping composition cannot fit: the map and the list stack,
-    each the full width of the column, and the chip and the proof card, which only make sense laid
-    over the map, are not drawn.
-*/
+/* Illustration: literal colours and sizes are exempt from the design-token rule. */
 
 .dt-pic-scene {
     position: relative;
@@ -117,7 +106,6 @@
     font-weight: 600;
 }
 
-/* A picture of a button, so it never looks pressable under the pointer. */
 .dt-pic-mini__create {
     pointer-events: none;
     white-space: nowrap;
@@ -185,7 +173,6 @@
     }
 }
 
-/* A picture, not text: nothing in it can be selected, as nothing in an image can. */
 .dt-pic-scene {
     -webkit-user-select: none;
     user-select: none;

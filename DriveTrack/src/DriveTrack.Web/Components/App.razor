@@ -2,14 +2,7 @@
 @using Microsoft.AspNetCore.Components.Endpoints
 
 <!DOCTYPE html>
-@* The document's language follows the culture the request actually resolved to, rather
-   than naming one of the two. A screen reader picks its voice from this attribute and a browser
-   offers to translate a page by it, so a page served in English under lang="uk" is read aloud in
-   the wrong accent and offered a translation it does not need. Two letters, not the full tag: uk
-   and en are what the resource satellites are keyed by, and a region adds nothing a reader uses.
-
-   App.razor is statically rendered, so this runs inside the request, after
-   UseRequestLocalization has read the cookie. *@
+@* App.razor renders statically, so request localization has already resolved the culture here. *@
 <html lang="@CultureInfo.CurrentUICulture.TwoLetterISOLanguageName">
 
 <head>
@@ -17,9 +10,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
-    @* One bundle. css/app.css is compiled from Styles/app.scss at build time and
-       carries the token layer, the themed Bootstrap build and the app-level rules. The
-       scoped-CSS bundle below is the framework's, and is the only other stylesheet. *@
     <link rel="stylesheet" href="@Assets["css/app.css"]" />
     <link rel="stylesheet" href="@Assets["DriveTrack.Web.styles.css"]" />
     <ImportMap />
@@ -36,17 +26,14 @@
 </html>
 
 @code {
-    // One global render mode, prerendering off, applied to <Routes> and <HeadOutlet>
-    // — never to App.razor itself, which must stay statically rendered.
+    // Never applied to App.razor itself, which must stay statically rendered.
     private static readonly IComponentRenderMode InteractiveServerNoPrerender =
         new InteractiveServerRenderMode(prerender: false);
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    // Null for the handful of framework pages marked [ExcludeFromInteractiveRouting] — the
-    // error and not-found pages, which need the cascading HttpContext and must not wait on a
-    // circuit. Every routed screen gets the one global interactive mode.
+    // Null for [ExcludeFromInteractiveRouting] pages (error, not-found): they need HttpContext and no circuit.
     private IComponentRenderMode? PageRenderMode =>
         HttpContext.AcceptsInteractiveRouting() ? InteractiveServerNoPrerender : null;
 }

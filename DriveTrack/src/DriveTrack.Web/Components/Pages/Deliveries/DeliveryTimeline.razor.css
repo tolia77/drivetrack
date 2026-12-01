@@ -1,17 +1,5 @@
-/*
-    Every colour, size, spacing figure and radius here resolves to a `--dt-*` token. The
-    figures that are geometry rather than palette - `display`, `flex-direction`, `list-style`,
-    `text-align`, `overflow-wrap`, and the breakpoint in the one media query below - name no palette
-    value and are outside the scan, as they are in DtDataTable's stylesheet. The breakpoint is
-    written out because a media query can read neither a Sass variable nor a custom property;
-    `_theme.scss` states the same edge as `$dt-breakpoint-phone-max`.
+/* The breakpoint is written out: media queries cannot read Sass variables or custom properties. */
 
-    Everything below is markup this component writes - including the head's status and the
-    footer's buttons, which are fragments handed to DtDialog and so carry this file's scope. The one
-    control a child renders - DtSelect's <select> - is reached through `::deep`.
-*/
-
-/* The two sections stack with the dialog's section gap between them. */
 .dt-timeline-history {
     margin: 0;
 }
@@ -26,12 +14,6 @@
     padding: 0;
 }
 
-/*
-    An entry's own rules are DtTimelineEntry's, in its own stylesheet: a scoped `.razor.css` only
-    reaches the markup its component writes, and the <li> is written there.
-*/
-
-/* The two empty-ish states - loading and nothing yet - read as a statement, not as an entry. */
 .dt-timeline-empty {
     margin: 0;
     padding: var(--dt-space-5);
@@ -39,10 +21,6 @@
     text-align: center;
 }
 
-/*
-    The compose section: a rule above it separates "what happened" from "what you are adding", and
-    its own heading sits flush with the rule's padding rather than with a second margin.
-*/
 .dt-timeline-compose {
     margin-top: var(--dt-space-5);
     padding-top: var(--dt-space-4);
@@ -66,11 +44,6 @@
     margin: 0;
 }
 
-/*
-    The select is capped at a fixed width - three fifths of the narrow dialog, close to the
-    artboard's figure - rather than running the full 720px: a status is a short word, and a
-    full-width select reads as a text box. The phone query below lifts the cap.
-*/
 .dt-timeline-field ::deep .dt-timeline-next-status {
     max-width: calc(var(--dt-dialog-narrow) * 0.6);
 }
@@ -80,32 +53,14 @@
     resize: vertical;
 }
 
-/*
-    The actor's name, inside the shared entry's meta line. Scoped here rather than there because the
-    span is this screen's markup: DtTimelineEntry is given the fragment and does not write it.
-
-    In ink at label weight, and it breaks rather than widening the panel. A name is usually short,
-    but nothing bounds one - an address-like account name with no space in it would push the meta
-    line past the dialog's own width. `anywhere` rather than `break-word`: the span is a flex item
-    of the entry's meta line, whose default `min-width: auto` is the longest unbreakable run, and
-    only `anywhere` lets that intrinsic width shrink.
-*/
+/* `anywhere`, not `break-word`: as a flex item its min-width is the longest unbreakable run, and only `anywhere` shrinks it. */
 .dt-timeline-actor {
     color: var(--dt-ink);
     font-weight: var(--dt-label-font-weight);
     overflow-wrap: anywhere;
 }
 
-/*
-    Below the phone breakpoint, every control in this panel is at least `touch-target` tall - the
-    select, the comment box and the two footer buttons, which DtDialog already stretches to the full
-    width there.
-
-    Gated, where `ProofCapture` floors its own controls at every width: proof capture is a driver's
-    flow and a driver is holding a phone, while this panel is opened from the dispatch board as well
-    as from own-deliveries, so an ungated floor would grow these controls on a desktop against the
-    very reason they are sized as they are.
-*/
+/* Gated to phones, unlike ProofCapture: this panel also opens on the desktop dispatch board. */
 @media (max-width: 640.98px) {
     .dt-timeline-field ::deep .dt-timeline-next-status,
     .dt-timeline-note-input,

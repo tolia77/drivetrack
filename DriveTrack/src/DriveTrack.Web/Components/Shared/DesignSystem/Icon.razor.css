@@ -1,30 +1,13 @@
-/*
-    An icon is sized by the text it labels, not by a figure of its own. `icon-size` is
-    1.15em, so a glyph beside a button label, a nav link and an <h1> each come out the right size
-    without a per-context rule - and the design-token scan is untouched either way, because width
-    and height are geometry rather than palette. The token is named all the same, so the ratio
-    between a glyph and the text beside it is one decision rather than fifteen.
-
-    The optical nudge is `vertical-align`, which is also geometry: a 1em box sits on the baseline,
-    and a glyph's visual centre is a little above it.
-*/
-
 .dt-icon {
     display: inline-block;
     width: var(--dt-icon-size);
     height: var(--dt-icon-size);
     vertical-align: -0.2em;
     flex: none;
-    /* The end margin is the gap in every icon-and-text pair, so the pairs line up across the app. */
     margin-inline-end: var(--dt-space-1);
 }
 
-/*
-    A glyph with no word beside it has no gap to keep: inside a disc or an icon-only button the end
-    margin pushed every glyph a few pixels off centre. Written here, against the icon's own scope,
-    because a container rule elsewhere loses to this file's `.dt-icon` on source order - the scoped
-    bundle loads after the theme, which is why the old nav-only overrides never took effect.
-*/
+/* Here rather than in a container rule: the scoped bundle loads after the theme and wins on order. */
 .dt-icon-only > .dt-icon {
     margin-inline-end: 0;
 }

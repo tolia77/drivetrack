@@ -2,14 +2,7 @@
 
 <Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.Errors.NotFoundPage)">
     <Found Context="routeData">
-        @* The route view's NotAuthorized branch is a convenience, not the decision. It keeps
-           an anonymous visitor off a signed-in screen; whether a caller may perform an operation is
-           still settled by IAccessGuard inside the service.
-
-           Neither of the two fragments below renders a route view or a body, so the
-           protected component's markup cannot reach the response while the decision is still being
-           made or after it has gone against the caller. With prerendering off there is no
-           second, earlier pass in which it could either. *@
+        @* NotAuthorized is a convenience; IAccessGuard in the services decides. Neither fragment renders the protected body. *@
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
             <Authorizing>
                 <p role="status">

@@ -1,22 +1,3 @@
-@* TimelineEntry: one line of a delivery's append-only history.
-
-   A status change, a note, or both. The dot's glyph is the entry's own summary - Create for the
-   entry that brought the delivery into being, Confirm for a delivery that arrived, Warning for one
-   that did not, Edit for any other move, Chat for a line that only says something - so a reader
-   scanning the column sees the shape of the history before reading a word of it.
-
-   The dots hang on one rail: a line runs from each dot down to the next, and none runs on past the
-   last, so the column reads as a single sequence rather than as a stack of separate notices. The
-   dot of the move that put the delivery where it is now wears that status's colour, which is how
-   the eye finds "where it is" without reading the labels.
-
-   Entries are never edited or deleted, so there are no row actions here and there is no place to
-   put one: that is the component saying what the record is, not an omission.
-
-   The two statuses render as StatusLabels rather than as words, and both of them render, so the
-   line reads as a move rather than as a destination. A note-only entry has neither and draws no
-   arrow between nothing and nothing. *@
-
 <li class="dt-timeline-entry">
     <span class="@DotClass" aria-hidden="true">
         <Icon Name="@Glyph" />
@@ -46,7 +27,6 @@
             <span class="dt-timeline-when">@When</span>
         </div>
 
-        @* A note rides on the entry it explains, whether or not that entry moved anything. *@
         @if (Note is not null)
         {
             <p class="dt-timeline-note">@Note</p>
@@ -55,42 +35,25 @@
 </li>
 
 @code {
-    /// <summary>Where the delivery was before this entry, or null when the entry moved nothing.</summary>
     [Parameter]
     public DeliveryStatus? PreviousStatus { get; set; }
 
-    /// <summary>Where it went, or null when the entry moved nothing.</summary>
     [Parameter]
     public DeliveryStatus? NewStatus { get; set; }
 
-    /// <summary>
-    /// Who did it: the name when this viewer may be told it, the role badge either way. Supplied by
-    /// the screen rather than assembled here, because the role words are literal localizer keys and
-    /// LocalizationTests can only see the ones written in markup.
-    /// </summary>
+    // Supplied by the screen: role words are literal localizer keys LocalizationTests must see in markup.
     [Parameter]
     public RenderFragment? Actor { get; set; }
 
-    /// <summary>When it happened, already formatted in the culture the screen is running in.</summary>
     [Parameter]
     public string? When { get; set; }
 
-    /// <summary>What was said about it, or null.</summary>
     [Parameter]
     public string? Note { get; set; }
 
-    /// <summary>
-    /// True on the entry whose move put the delivery where it is now. Its dot is tinted with the
-    /// colour of the status it moved to; every other dot stays muted. The screen decides which
-    /// entry that is, because only the screen holds the whole list.
-    /// </summary>
     [Parameter]
     public bool Current { get; set; }
 
-    /// <summary>
-    /// The dot's classes: the tint is added only on the current entry, and only when that entry
-    /// has a status to be tinted with.
-    /// </summary>
     private string DotClass => (Current, NewStatus) switch
     {
         (true, DeliveryStatus.Pending) => "dt-timeline-dot dt-icon-only dt-timeline-dot-pending",
@@ -100,28 +63,16 @@
         _ => "dt-timeline-dot dt-icon-only",
     };
 
-    /// <summary>
-    /// The dot's glyph, read off what the entry did rather than passed in: the mapping is the same
-    /// on every timeline, and a parameter would be an invitation for one screen to disagree.
-    /// </summary>
-    /// <remarks>
-    /// Read off both ends rather than off the destination alone. An entry that records where a
-    /// delivery came from and not where it went still moved a status, and switching on
-    /// <see cref="NewStatus"/> by itself drew it with the "somebody spoke" glyph - a move filed
-    /// under conversation.
-    /// </remarks>
+    // Switches on both ends: an entry recording only where it came from still moved a status.
     private IconName Glyph => (PreviousStatus, NewStatus) switch
     {
-        // Nowhere to somewhere, and that somewhere the first status: the delivery was created.
         (null, DeliveryStatus.Pending) => IconName.Create,
 
         (_, DeliveryStatus.Delivered) => IconName.Confirm,
         (_, DeliveryStatus.Failed) => IconName.Warning,
 
-        // Nothing moved at either end: this is somebody speaking, which is the chat glyph.
         (null, null) => IconName.Chat,
 
-        // Any other move: something changed, and the entry says what.
         _ => IconName.Edit,
     };
 }

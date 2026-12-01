@@ -1,27 +1,12 @@
-/*
-    AddressPicker's match list. Everything else this column renders is a Bootstrap control already
-    wearing the palette through the bridge; what the framework has no shape for is the list of
-    answers a search came back with, which the design floats over the map beneath it.
-
-    The elevation is `shadow-raised`, which is the step the palette declares for a floating
-    piece - the sticky table header, the address match list and the connection dock - and the
-    literal it replaces would have been the one place a fourth elevation could appear.
-*/
-
 .dt-addr-matches {
     box-shadow: var(--dt-shadow-raised);
 }
 
-/*
-    Each match is an address to pick, not a link in running text: no underline until the pointer
-    is on it. The buttons are written in this component's own markup and carry its scope, so no
-    `::deep`.
-*/
 .dt-addr-matches .btn {
     text-decoration: none;
 }
 
-/* Pointer devices only: on a touch screen `:hover` sticks to whatever was last tapped. */
+/* Pointer devices only: on touch screens :hover sticks after a tap. */
 @media (hover: hover) {
     .dt-addr-matches .btn:hover {
         text-decoration: underline;

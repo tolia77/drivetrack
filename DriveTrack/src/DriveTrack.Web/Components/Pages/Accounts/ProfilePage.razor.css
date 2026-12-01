@@ -1,17 +1,4 @@
-/*
-    The "Profile" screen of the DriveTrack screens design: a two-column grid capped in width, the
-    details card across both columns, the address and password cards side by side below it. One
-    column below the phone edge, where the grid's single track is the stack.
-
-    One `::deep`, for the details card spanning both columns: that rule lands on DtCard's own root,
-    which carries DtCard's scope rather than this screen's. Everything else styled here is written
-    in this component's own markup and carries its scope.
-
-    Every value is a `--dt-*` reference; the width cap is `content-narrow`. The avatar's 56px is the
-    touch target plus a space step rather than a literal. The breakpoint is geometry the palette
-    does not name, and a media query cannot read a custom property in any case - `_theme.scss`
-    writes the same edge as `$dt-breakpoint-phone-max`.
-*/
+/* The breakpoint is a literal because media queries cannot read custom properties; same edge as $dt-breakpoint-phone-max. */
 .dt-profile-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -30,7 +17,6 @@
     }
 }
 
-/* The details: the initials beside a two-column list of label and value. */
 .dt-profile-details {
     display: flex;
     gap: var(--dt-space-4);
@@ -68,11 +54,7 @@
     font-weight: var(--dt-label-font-weight);
 }
 
-/*
-    A long value breaks inside the card rather than widening it: a licence number has no space to
-    break at, and on a 390px screen it would hand the page a sideways scroller. `anywhere` rather
-    than `break-word` so the intrinsic width shrinks too.
-*/
+/* `anywhere` rather than `break-word` so a long unbroken value shrinks the intrinsic width too. */
 .dt-profile-facts dd {
     margin: 0;
     min-width: 0;
@@ -83,7 +65,6 @@
     font-weight: var(--dt-label-font-weight);
 }
 
-/* The two credential cards: label, value, hint, and the action at the start of the line. */
 .dt-credential {
     display: flex;
     flex-direction: column;
@@ -117,7 +98,6 @@
 }
 
 @media (max-width: 640.98px) {
-    /* A control a thumb can hit: the same floor the collapsing tables hold their row actions to. */
     .dt-profile-layout .btn {
         min-height: var(--dt-touch-target);
     }

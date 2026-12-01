@@ -1,9 +1,7 @@
 @page "/sign-in"
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Components.Endpoints
-@* A circuit has no response to write Set-Cookie to, and prerendering is off - so this
-   page renders statically, which is the branch App.razor already has for the error and not-found
-   pages, and HttpContext.SignInAsync is available on the form POST. *@
+@* Static: SignInAsync needs a response to write Set-Cookie to, which a circuit lacks. *@
 @attribute [ExcludeFromInteractiveRouting]
 @attribute [AllowAnonymous]
 @layout AuthLayout
@@ -13,38 +11,20 @@
 
 <PageTitle>@Localizer["SignInTitle"]</PageTitle>
 
-@* The panel: one card holding the screen's title, its subtitle, the form and the way to the other
-   form, as the design draws it. `dt-auth-panel` is what the two screens share and the theme's;
-   `dt-sign-in-panel` is this screen's width, written on its own wrapper because a `max-width` aimed
-   at `.dt-card` from this file would carry this component's scope attribute onto an element another
-   component rendered and match nothing at all.
-
-   The card itself is titleless. DtCard's head is an <h2> by design and cannot stand in for the <h1>
-   `FocusOnNavigate` looks for, so the screen writes its own inside the card's body.
-
-   The heading is bare, and deliberately so. This screen is a form: the heading names the work, and
-   a glyph on it would be decoration beside the boxes that are the actual content. The two status
-   pages do carry one in their <h1> - AccessDenied and NotFound - and that is not an inconsistency:
-   there the glyph IS the status, the whole of what the page has to report, and it says "refused" or
-   "nothing here" before a word is read. A form has no status to report until it is submitted. *@
+@* Titleless card: DtCard's head is an <h2>, so the <h1> FocusOnNavigate needs is written in the body. *@
 <div class="dt-auth-panel dt-sign-in-panel">
     <DtCard>
         <h1 class="dt-type-h1">@Localizer["SignInTitle"]</h1>
         <p class="dt-muted dt-auth-panel__subtitle">@Localizer["SignInSubtitle"]</p>
 
-        @* In the card, on the same measure as the form it refuses. It keeps what no box below
-           claims - AUTH_INVALID_CREDENTIALS names no field, and saying so under one of the two
-           inputs would tell an attacker which one was wrong. *@
+        @* AUTH_INVALID_CREDENTIALS stays in the banner: under one box it would tell an attacker which was wrong. *@
         <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
 
-        @* No `required` and no `type="email"` on the boxes, whatever the artboard's markup says: a
-           browser bubble would stand in front of the server's own field errors. *@
+        @* No `required` or `type="email"`: a browser bubble would hide the server's field errors. *@
         <EditForm Model="Form!" FormName="signIn" OnValidSubmit="SubmitAsync">
             <div>
                 <label class="form-label" for="sign-in-email">@Localizer["Email"]</label>
-                @* The tokens a password manager fills these two boxes by. `username` rather than
-                   `email` on the identifier: this is the credential half of a sign-in pair, and
-                   that is the name the browser stores it under alongside the password. *@
+                @* `username`, not `email`: that is the name password managers store alongside the password. *@
                 <InputText id="sign-in-email" class="form-control" autocomplete="username"
                            @bind-Value="Form!.Email" />
                 <DtFieldError Field="Email" Failures="_failures" />
@@ -56,21 +36,13 @@
                 <DtFieldError Field="Password" Failures="_failures" />
             </div>
 
-            @* Unticked by default: a driver's phone is often a shared one, and a sign-in that outlived
-               the browser there would hand the next person the previous one's account. Ticked, the
-               session cookie is persistent and survives a browser restart for the sliding window
-               Program.cs sets. The label wraps the input so the whole phrase is the hit area, as on
-               the delivery board's filter. *@
+            @* Unticked by default: a driver's phone is often shared. *@
             <label class="dt-check" for="sign-in-remember">
                 <InputCheckbox id="sign-in-remember" @bind-Value="Form!.RememberMe" />
                 @Localizer["RememberMe"]
             </label>
 
-            @* The glyph the navigation gives this destination, beside the word. No
-               `disabled` binding, and there is nowhere for one to come from - the page renders
-               once per request with no circuit behind it to flip an attribute, and the browser's
-               own navigation is what ends the submission. `SubmitGuardTests` records exactly that
-               exemption, keyed on `[ExcludeFromInteractiveRouting]` above. *@
+            @* No `disabled` binding: no circuit to flip one (exempted in SubmitGuardTests). *@
             <button class="btn btn-primary dt-sign-in-submit" type="submit">
                 <Icon Name="IconName.SignIn" />@Localizer["SignIn"]
             </button>
@@ -81,25 +53,16 @@
 </div>
 
 @code {
-    /// <summary>
-    /// The boxes this screen renders a <c>DtFieldError</c> for. Stated once and bound by every
-    /// banner on the page: the list repeated per banner is exactly the drift that loses a refusal,
-    /// and a screen carries the banner more than once because a dialog opened with showModal()
-    /// leaves the page behind it inert.
-    /// </summary>
     private const string InlineFields = "Email,Password";
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    // Nullable with no initializer, because the form binder overwrites the property on a post and
-    // an initialized one can be replaced with null (BL0008).
+    // Nullable with no initializer: the form binder can overwrite an initialized property with null (BL0008).
     [SupplyParameterFromForm]
     private SignInInput? Form { get; set; }
 
-    // The property is named Form because the input names the browser posts back are derived from
-    // the binding expression - name="Form.Email" - while the form binder looks the model up by this
-    // property's name. Different names on the two sides bind nothing, silently.
+    // Must be named Form: posted input names (Form.Email) are matched against this property's name.
     protected override void OnInitialized() => Form ??= new SignInInput();
 
     private IReadOnlyList<ScreenFailure> _failures = [];
@@ -112,10 +75,8 @@
                 new SignInCommand(Form!.Email, Form.Password),
                 HttpContext.RequestAborted);
 
-            // The cookie scheme by name: the default scheme is the path selector, which has nothing
-            // of its own to sign in with.
-            // IsPersistent is what puts an expiry on the cookie; without it the cookie is a browser-
-            // session one and is dropped when the browser quits, however long the ticket would live.
+            // The cookie scheme by name: the default scheme is a path selector with nothing to sign in with.
+            // IsPersistent is what gives the cookie an expiry; without it the cookie dies with the browser.
             await HttpContext.SignInAsync(
                 AuthenticationSchemes.Cookie,
                 ClaimsFactory.Build(session),
@@ -125,13 +86,9 @@
         }
         catch (DriveTrackException failure)
         {
-            // InputText always renders value="@CurrentValueAsString", so leaving the password on the
-            // model would write it back into the HTML of the refusal - into the page cache, the
-            // proxy log and the browser's view source.
+            // InputText always renders its value back, so clear the password before the refusal re-renders.
             Form!.Password = null;
 
-            // The code, resolved through the same catalogue the REST envelope reads, so the same
-            // refusal reads the same way in both adapters.
             _failures = FailureKeys.For(failure);
         }
     }

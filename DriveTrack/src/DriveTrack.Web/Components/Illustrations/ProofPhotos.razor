@@ -1,6 +1,3 @@
-@* The two photographs a proof of delivery carries, drawn as tinted tiles: the parcel, and the door
-   it was left at. Side by side under a proof card, or one above the other beside it. *@
-
 <div class="dt-pic-photos @(Stacked ? "dt-pic-photos--stacked" : null)" aria-hidden="true">
     <span class="dt-pic-photo dt-icon-only dt-pic-photo--teal"><Icon Name="IconName.Deliveries" /></span>
     <span class="dt-pic-photo dt-icon-only dt-pic-photo--amber">
@@ -12,7 +9,6 @@
 </div>
 
 @code {
-    /// <summary>True to put the two tiles one above the other and let them fill the height given.</summary>
     [Parameter]
     public bool Stacked { get; set; }
 }

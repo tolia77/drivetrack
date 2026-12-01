@@ -1,4 +1,4 @@
-/* A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption). */
+/* Illustration: literal colours and sizes are exempt from the design-token rule. */
 
 .dt-pic-strip {
     position: relative;

@@ -1,25 +1,6 @@
-@* A delivery's append-only history, and the two things a viewer may append to it.
-
-   One component for both screens, and it owns its dialog. The dispatch board and the own-deliveries
-   screen show the same history and offer the same compose box; what differs is whether the status
-   select is drawn, and that is a parameter rather than a role test - the guard inside
-   IDeliveryService is the decision, and this only avoids offering an action that could only ever be
-   refused.
-
-   The dialog lives here rather than in the host because its footer is this panel's: the one submit
-   reads both the select and the comment, and a host-owned footer would have to reach into the panel
-   to press it. A host renders this component only while a row is chosen; it opens itself after its
-   first render, and OnClosed hands the row back so the next open is a fresh panel with an empty box.
-
-   The moves come from Delivery.NextStatuses, which is the single declaration of the lifecycle.
-   Reading it is not writing it: re-listing the transitions here would be exactly the second copy
-   that decision exists to prevent. No Delivery instance crosses the boundary - only the static call
-   and the DeliveryStatus enum both screens already bind.
-
-   The @@if blocks below are independent rather than if/else chains, and every handler is built in
-   code rather than written as a lambda in an attribute: an `else` reads to the localization source
-   scan as a rendered English word, and a `=>` inside an attribute closes the tag as far as that
-   scan is concerned. *@
+@* AllowStatusChange only hides the select; the guard in IDeliveryService decides.
+   Moves come from Delivery.NextStatuses, the single declaration of the lifecycle; do not re-list them here.
+   Independent @@if blocks and handlers built in code, for the localization scan. *@
 @inject IDeliveryService Timeline
 @inject IStringLocalizer<UiText> Localizer
 @inherits CircuitScopedComponent
@@ -28,10 +9,6 @@
           Title="@Localizer["TimelineTitle"]"
           OnClosed="ClosedAsync">
     <ChildContent>
-        @* A refusal resolves through the same catalogue the REST envelope uses, so the dialog
-           and the wire cannot disagree about what went wrong. It keeps what the comment box below
-           has not claimed: DELIVERY_INVALID_STATUS_TRANSITION and DELIVERY_PROOF_REQUIRED are about
-           the delivery rather than about anything typed here, and neither names a field. *@
         <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
 
         <section class="dt-timeline-history" aria-labelledby="@_historyHeadingId">
@@ -48,28 +25,16 @@
             }
 
             <ol class="dt-timeline-list">
-                @* Oldest first, as the repository ordered them. Nothing here re-sorts: a
-                   second ordering would be a second answer to "what happened when". *@
+                @* Oldest first, as the repository ordered them; nothing re-sorts. *@
                 @foreach (var entry in _entries)
                 {
-                    @* One shared entry per line: the dot's glyph, the rail, the two StatusLabels and
-                       the note box are the same on every timeline, and the only things this screen
-                       knows that the component cannot are who the actor may be named as and which
-                       move is the current one. *@
                     <DtTimelineEntry PreviousStatus="entry.PreviousStatus"
                                      NewStatus="entry.NewStatus"
                                      When="@Occurred(entry)"
                                      Note="@entry.Note"
                                      Current="IsCurrent(entry)">
                         <Actor>
-                            @* The name when this viewer may be told it, the role badge either
-                               way. The service decided which; a null name here means "withheld",
-                               never "missing" - a client who may not be told who drove still reads
-                               that a driver did.
-
-                               The role is a Badge rather than a StatusLabel: a claim about a person
-                               is never dressed in the chrome a delivery's status wears, and every
-                               role wears the same badge because roles are not ranked. *@
+                            @* A null name means withheld, not missing; the role badge shows either way. *@
                             @if (entry.ActorName is not null)
                             {
                                 <span class="dt-timeline-actor">@entry.ActorName</span>
@@ -96,14 +61,9 @@
             </ol>
         </section>
 
-        @* Anyone who can see the delivery may say something about it, including the client
-           who may never change its status. A status change carries its comment on the same
-           entry, so the select and the box are one compose step with one submit. *@
         <section class="dt-timeline-compose" aria-labelledby="@_composeHeadingId">
             <h3 id="@_composeHeadingId" class="dt-type-h3 dt-timeline-heading">@Localizer["TimelineAddHeading"]</h3>
 
-            @* Drawn only when there is a move to offer: a client, or a delivery in a terminal status,
-               sees the comment box alone rather than a select whose only option is "keep". *@
             @if (Offered.Count > 0)
             {
                 <div class="dt-timeline-field">
@@ -113,8 +73,7 @@
                               Class="dt-timeline-next-status"
                               Disabled="Busy"
                               @bind-Value="_next">
-                        @* The empty value is "keep": a note on its own, which is what null means to
-                           the submit below. *@
+                        @* The empty value is "keep": a note on its own. *@
                         <option value="">@CurrentWord @Localizer["TimelineCurrent"]</option>
                         @foreach (var next in Offered)
                         {
@@ -124,20 +83,15 @@
                 </div>
             }
 
-            @* The textarea and its DtFieldError share a parent: that is the shape the theme's
-               refused-field outline and the banner's reveal both look for. *@
+            @* The textarea and its DtFieldError share a parent: the theme's outline and the banner's reveal look for that shape. *@
             <div class="dt-timeline-field">
                 <label class="form-label" for="@_noteFieldId">@Localizer["TimelineNote"]</label>
-                @* The column's own bound, read from the entity that declares it: an over-long note is
-                   stopped in the browser rather than costing a refused round trip. *@
                 <textarea id="@_noteFieldId" class="form-control dt-timeline-note-input"
                           placeholder="@Localizer["TimelineNotePlaceholder"]"
                           aria-describedby="@NoteHintReference"
                           disabled="@Busy"
                           maxlength="@TimelineEntry.NoteMaximumLength" @bind="_note"></textarea>
                 <DtFieldError Field="Note" Failures="_failures" />
-                @* Only beside the select: the hint is about changing the status, so a viewer who is
-                   offered no change - a client, a delivery already Delivered - is told nothing. *@
                 @if (Offered.Count > 0)
                 {
                     <div id="@_noteHintId" class="form-text dt-timeline-note-hint">@Localizer["TimelineNoteHint"]</div>
@@ -146,17 +100,12 @@
         </section>
     </ChildContent>
     <Actions>
-        @* The one submit. Disabled while a write is in flight: the circuit yields at the await, so a
-           second click would write the same entry twice. And while the reload that follows one is
-           in flight, which no other dialog needs: this panel stays open with its box already
-           emptied, and a click landing in that window would post an empty note - bannering a
-           refusal over an entry that saved. *@
+        @* Also disabled during the reload after a write: the box is already empty, so a click would post an empty note. *@
         <button type="button" class="btn btn-secondary dt-timeline-submit"
                 disabled="@(_submitting || _loading)" @onclick="SubmitAsync">
             <Icon Name="IconName.Create" />@Localizer["TimelineSubmit"]
         </button>
-        @* Cancel too: closing mid-write disposes the panel before OnChanged fires, and the row
-           behind the dialog would keep the status it had before the write landed. *@
+        @* Cancel too: closing mid-write disposes the panel before OnChanged fires, leaving the row stale. *@
         <button type="button" class="btn btn-outline-secondary dt-timeline-cancel"
                 disabled="@Busy" @onclick="CancelAsync">
             <Icon Name="IconName.Close" />@Localizer["Cancel"]
@@ -165,28 +114,17 @@
 </DtDialog>
 
 @code {
-    /// <summary>
-    /// The boxes this screen renders a <c>DtFieldError</c> for. Stated once and bound by every
-    /// banner on the page: the list repeated per banner is exactly the drift that loses a refusal.
-    /// </summary>
     private const string InlineFields = "Note";
 
-    /// <summary>
-    /// Generated rather than fixed: two of these on one screen must not share an id, or a label
-    /// would point at the wrong field.
-    /// </summary>
+    // Unique per instance so two panels never share label targets.
     private readonly string _noteFieldId = $"dt-timeline-note-{Guid.NewGuid():N}";
 
-    /// <inheritdoc cref="_noteFieldId" />
     private readonly string _statusFieldId = $"dt-timeline-next-{Guid.NewGuid():N}";
 
-    /// <inheritdoc cref="_noteFieldId" />
     private readonly string _noteHintId = $"dt-timeline-note-hint-{Guid.NewGuid():N}";
 
-    /// <inheritdoc cref="_noteFieldId" />
     private readonly string _historyHeadingId = $"dt-timeline-history-{Guid.NewGuid():N}";
 
-    /// <inheritdoc cref="_noteFieldId" />
     private readonly string _composeHeadingId = $"dt-timeline-compose-{Guid.NewGuid():N}";
 
     private DtDialog? _dialog;
@@ -195,87 +133,44 @@
     private string? _note;
     private bool _loading = true;
 
-    /// <summary>
-    /// The status the select is set to, or null for "keep" - a note on its own. Reset to null
-    /// after every write and whenever a reload leaves it naming a move that is no longer legal.
-    /// </summary>
     private DeliveryStatus? _next;
 
-    /// <summary>
-    /// True while an entry is in flight, which is what disables the submit for as long as it
-    /// lasts. The circuit yields at the await, so without it a second click would write the same
-    /// entry onto the timeline twice.
-    /// </summary>
     private bool _submitting;
 
-    /// <summary>
-    /// The delivery whose history is loaded, or zero before the first load. Compared against
-    /// <see cref="DeliveryId"/> so a re-render with the same parameters does not refetch.
-    /// </summary>
     private int _loaded;
 
-    /// <summary>The index of the entry whose dot is tinted, or -1 when none moved anything.</summary>
     private int _currentEntry = -1;
 
-    /// <summary>
-    /// The status the select is computed from. Seeded from <see cref="Status"/> and then advanced by
-    /// what the service actually wrote, so the panel offers the moves available from where the
-    /// delivery is now rather than from where it was when the dialog opened.
-    /// </summary>
+    // Advanced by what the service wrote, so the select offers moves from where the delivery is now.
     private DeliveryStatus _status;
 
-    /// <summary>The delivery this panel is about.</summary>
     [Parameter]
     [EditorRequired]
     public int DeliveryId { get; set; }
 
-    /// <summary>Where that delivery is in its lifecycle when the panel opens.</summary>
     [Parameter]
     [EditorRequired]
     public DeliveryStatus Status { get; set; }
 
-    /// <summary>
-    /// Whether to draw the status select. False hides it; it does not authorize anything -
-    /// <c>IAccessGuard.RequireAssignedDriver</c> decides, and it runs whether or not this panel was
-    /// ever rendered.
-    /// </summary>
+    // Only hides the select; IAccessGuard.RequireAssignedDriver decides.
     [Parameter]
     public bool AllowStatusChange { get; set; }
 
-    /// <summary>
-    /// Raised after a write lands, so the screen behind the dialog can refetch. The status a table
-    /// shows would otherwise be the one it was fetched with.
-    /// </summary>
     [Parameter]
     public EventCallback OnChanged { get; set; }
 
-    /// <summary>
-    /// Raised once the dialog has closed, however it was dismissed, so the host can drop the row
-    /// and with it this panel.
-    /// </summary>
     [Parameter]
     public EventCallback OnClosed { get; set; }
 
-    /// <summary>
-    /// The statuses the select offers: what the lifecycle allows from where the delivery is, or
-    /// nothing at all when this viewer has no lifecycle action.
-    /// </summary>
     private IReadOnlyList<DeliveryStatus> Offered =>
         AllowStatusChange ? Delivery.NextStatuses(_status) : [];
 
-    /// <summary>
-    /// True while a write or the reload after it is in flight. Every control that could start a
-    /// second write, change what the first one sends, or close the panel under it is disabled.
-    /// </summary>
     private bool Busy => _submitting || _loading;
 
-    /// <summary>The note hint's id while it renders, so the textarea names it; null otherwise.</summary>
     private string? NoteHintReference => Offered.Count > 0 ? _noteHintId : null;
 
-    /// <summary>The current status in words, for the keep option.</summary>
     private string CurrentWord => StatusWord(_status);
 
-    /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
         if (_loaded == DeliveryId)
@@ -292,11 +187,7 @@
         await LoadAsync();
     }
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// The panel opens itself: the host renders it only once a row is chosen, so its first render
-    /// is the moment the viewer asked for it.
-    /// </remarks>
+    // Opens itself: the host renders it only once a row is chosen.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender && _dialog is not null)
@@ -305,22 +196,7 @@
         }
     }
 
-    /// <summary>
-    /// Where the delivery stands according to its own history: the newest entry that moved it, or
-    /// <paramref name="fallback"/> when nothing in the history did.
-    /// </summary>
-    /// <remarks>
-    /// Internal and static so it can be asserted directly: static rendering dispatches no events,
-    /// so the reload this feeds is unreachable from a render test.
-    /// <para>
-    /// Walked from the end because the repository orders entries oldest-first, and skipping
-    /// the ones with no status is what keeps a note appended after the last move from reading as a
-    /// move backwards.
-    /// </para>
-    /// </remarks>
-    /// <param name="entries">The delivery's history, oldest first.</param>
-    /// <param name="fallback">The status to keep when no entry carries one.</param>
-    /// <returns>The status the history ends in.</returns>
+    // Walked from the end, skipping status-less entries, so a trailing note does not read as a move backwards.
     internal static DeliveryStatus LatestStatus(
         IReadOnlyList<TimelineEntryView> entries,
         DeliveryStatus fallback)
@@ -330,12 +206,6 @@
         return index < 0 ? fallback : entries[index].NewStatus!.Value;
     }
 
-    /// <summary>
-    /// The index of the newest entry that moved the delivery - the one whose dot wears the current
-    /// status's colour - or -1 when no entry moved anything.
-    /// </summary>
-    /// <param name="entries">The delivery's history, oldest first.</param>
-    /// <returns>The index, or -1.</returns>
     internal static int CurrentEntry(IReadOnlyList<TimelineEntryView> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -351,29 +221,14 @@
         return -1;
     }
 
-    /// <summary>
-    /// Whether <paramref name="entry"/> is the one whose dot is tinted. By reference rather than by
-    /// value: entries are records, and two identical notes are still two lines.
-    /// </summary>
+    // By reference: entries are records, and two identical notes are still two lines.
     private bool IsCurrent(TimelineEntryView entry) =>
         _currentEntry >= 0 && ReferenceEquals(_entries[_currentEntry], entry);
 
-    /// <summary>
-    /// The instant in local time (storage is at offset zero, and the conversion happens here,
-    /// in the presentation layer, and nowhere else).
-    /// </summary>
-    /// <remarks>
-    /// Routed through a method rather than formatted in markup: the localization scan strips a
-    /// Razor expression only up to its first closing bracket, so a <c>.ToString(...)</c> tail would
-    /// be left in the text node and read as a rendered English word.
-    /// </remarks>
+    // A method, not markup formatting: the localization scan would read a .ToString(...) tail as text.
     private static string Occurred(TimelineEntryView entry) =>
         entry.OccurredAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture);
 
-    /// <summary>
-    /// A status in words, for places that can hold only text - an &lt;option&gt; and the hint. The
-    /// same keys <c>DeliveryStatusLabel</c> reads, so the two cannot name a status differently.
-    /// </summary>
     private string StatusWord(DeliveryStatus status) => status switch
     {
         DeliveryStatus.Pending => Localizer["StatusPending"],
@@ -397,40 +252,25 @@
             _entries = await Timeline.ListTimelineAsync(DeliveryId, CircuitToken);
             _currentEntry = CurrentEntry(_entries);
 
-            // The select is computed from _status, so a reload has to move it as well as the list.
-            // This is the arm that makes the refusal path work: after a 409 caused by somebody
-            // else's move, refetching the entries without re-reading where they leave the delivery
-            // would redraw the panel around the status it already had, and every retry would be
-            // refused for the same reason with nothing on screen having changed.
+            // The reload must move _status too, or after a 409 from someone else's move every retry is refused the same way.
             _status = LatestStatus(_entries, _status);
         }
         catch (DriveTrackException failure)
         {
-            // A refused read is reported rather than thrown: the dialog is open over a screen that
-            // is still usable, and taking the whole circuit down for one panel would lose it.
+            // Reported, not thrown: taking the circuit down would lose the usable screen behind.
             _failures = FailureKeys.For(failure);
             _entries = [];
             _currentEntry = -1;
         }
         finally
         {
-            // In a finally so a refused read leaves the panel in its empty state rather than
-            // spinning forever, which reads to a user as a hung dialog.
             _loading = false;
         }
 
-        // A move chosen before the reload may no longer be legal from where the delivery now is;
-        // left selected, the next submit would be refused for a choice the select no longer shows.
+        // A choice made before the reload may no longer be legal.
         _next = KeptChoice(_next, Offered);
     }
 
-    /// <summary>
-    /// The select's choice after a reload: kept while it is still one of the offered moves, null
-    /// ("keep") once it is not.
-    /// </summary>
-    /// <param name="chosen">What the select held before the reload.</param>
-    /// <param name="offered">The moves offered from where the delivery now is.</param>
-    /// <returns>The choice, or null.</returns>
     internal static DeliveryStatus? KeptChoice(DeliveryStatus? chosen, IReadOnlyList<DeliveryStatus> offered)
     {
         ArgumentNullException.ThrowIfNull(offered);
@@ -438,23 +278,11 @@
         return chosen is { } status && offered.Contains(status) ? status : null;
     }
 
-    /// <summary>
-    /// What the submit sends: a note on its own for "keep", or a status change carrying the
-    /// comment on the same entry. Internal and static so the routing can be asserted
-    /// directly - static rendering dispatches no events.
-    /// </summary>
-    /// <param name="next">The select's choice, null for "keep".</param>
-    /// <param name="note">The comment as typed.</param>
-    /// <returns>An <see cref="AddDeliveryNoteCommand"/> or a <see cref="ChangeDeliveryStatusCommand"/>.</returns>
     internal static object CommandFor(DeliveryStatus? next, string? note) =>
         next is { } status
             ? new ChangeDeliveryStatusCommand(status, note)
             : new AddDeliveryNoteCommand(note);
 
-    /// <summary>
-    /// The footer's one submit: "keep" appends a note, a chosen status moves the delivery and
-    /// carries the comment on the same entry.
-    /// </summary>
     private async Task SubmitAsync()
     {
         if (_submitting)
@@ -462,12 +290,9 @@
             return;
         }
 
-        // Set before the await and cleared in the finally: the button is disabled from the moment
-        // the first click is handled until the server has answered.
         _submitting = true;
 
-        // Read once: the select may re-render under the await, and the write that is in flight is
-        // the one the viewer chose when they pressed.
+        // Read once: the select may re-render under the await.
         var next = _next;
 
         try
@@ -478,8 +303,6 @@
             {
                 var entry = await Timeline.ChangeStatusAsync(DeliveryId, change, CircuitToken);
 
-                // From what was written, not from what was asked for: the two agree, and reading
-                // the answer is what keeps this panel honest if they ever stop agreeing.
                 _status = entry.NewStatus ?? _status;
             }
 
@@ -496,13 +319,7 @@
         {
             _failures = FailureKeys.For(failure);
 
-            // A refused move is reloaded: the most likely reason a legal-looking move is refused
-            // is that somebody else already made one, so the panel's idea of where the parcel is
-            // has to be replaced rather than left offering the move that was just rejected. A
-            // refused note changed nothing, so the box keeps what was typed and nothing reloads.
-            //
-            // And the host is told: the reload found a status the row behind the dialog does not
-            // show yet, because somebody else moved the delivery.
+            // A refused move reloads (most likely someone else moved it) and tells the host; a refused note changed nothing.
             if (next is not null)
             {
                 await LoadAsync();
@@ -517,15 +334,12 @@
             _submitting = false;
         }
 
-        // Outside the try. The entry has committed, so a failure refreshing the panel afterwards is
-        // a failed read, and reporting it as a refused write would tell the viewer their entry was
-        // lost when it was not.
+        // Outside the try: the entry committed, so a failed refresh must not read as a lost write.
         await LoadAsync();
 
         await OnChanged.InvokeAsync();
     }
 
-    /// <summary>Closes the dialog; <see cref="ClosedAsync"/> does the forgetting.</summary>
     private async Task CancelAsync()
     {
         if (_dialog is not null)
@@ -534,11 +348,7 @@
         }
     }
 
-    /// <summary>
-    /// Every dismissal - Cancel, the head's dismiss, Escape, the backdrop - ends here. The box and
-    /// the choice are dropped before the host is told, so even a host that kept this panel alive
-    /// would open it next time empty.
-    /// </summary>
+    // Every dismissal ends here; state is dropped before the host is told.
     private async Task ClosedAsync()
     {
         _note = null;

@@ -1,15 +1,4 @@
-/*
-    The disc-and-title shape. Every palette value is a `--dt-*` token; the disc's
-    box is geometry, sized against the text beside it so the mark follows the type scale.
-
-    No border and no side stripe. The tinted fill marks the area and the disc carries the kind,
-    which is what leaves the title and the text in `ink`: a saturated fill would have forced
-    light-on-red text, and a refusal is a sentence somebody has to read carefully.
-
-    `--bs-alert-border-color` is set to the fill rather than the rule being dropped: the class stays
-    Bootstrap's `.alert-*`, so the framework's own border still paints, and painting it in the fill
-    is how it disappears without a second source of truth for the shape.
-*/
+/* The class stays Bootstrap's .alert-*, so its border is painted in the fill colour to hide it. */
 
 .dt-banner {
     display: flex;
@@ -33,10 +22,6 @@
     --bs-alert-border-color: var(--dt-success-subtle);
 }
 
-/*
-    The disc. Solid in the kind's own colour with an inverse glyph, which is the one place in a
-    banner a saturated colour is safe: nothing is read out of it.
-*/
 .dt-banner__icon {
     display: inline-flex;
     align-items: center;
@@ -64,11 +49,6 @@
     margin: 0;
 }
 
-/*
-    The optional second sentence. The title takes the label weight only when one follows it, so a
-    banner that says what happened and then what to do reads as a heading and its advice; a banner
-    with one sentence is unchanged.
-*/
 .dt-banner__title:has(+ .dt-banner__detail) {
     font-weight: var(--dt-label-font-weight);
 }
@@ -77,10 +57,6 @@
     margin: var(--dt-space-1) 0 0;
 }
 
-/*
-    The list of what was refused. Bullets kept: they are what makes three refusals read as three
-    rather than as one long sentence, and the indent is the marker's own rather than a second gap.
-*/
 .dt-banner__list {
     margin: var(--dt-space-1) 0 0;
     padding-inline-start: var(--dt-space-5);

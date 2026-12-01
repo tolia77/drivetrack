@@ -1,12 +1,3 @@
-/*
-    A table that is wider or longer than the space it has scrolls inside its own box rather
-    than widening the page. On a phone that is the difference between a horizontal scrollbar on the
-    table and a horizontal scrollbar on the whole screen.
-
-    `overflow`, `max-height` and `position` are geometry and outside the design-token scan; the
-    header's colours, the sticky header's depth and every gap in this file are not, and are tokens.
-*/
-
 .dt-table-scroll {
     overflow: auto;
     max-height: 32rem;
@@ -15,33 +6,19 @@
     background-color: var(--dt-surface-card);
 }
 
-/*
-    ::deep, because the header cells come from the consumer's HeaderTemplate and therefore carry
-    the consuming component's scope, not this one's. The thead is ours, so it anchors the selector.
-
-    The opaque background is load-bearing rather than decorative: a sticky header is painted over
-    the rows scrolling beneath it, and a transparent one shows them through the column names. The
-    depth is `z-sticky`, which is the step the palette declares for exactly this.
-*/
+/* ::deep because header cells come from the consumer's template and carry its scope. The opaque
+   background keeps rows from showing through the sticky header. */
 .dt-table-head ::deep th {
     position: sticky;
     top: 0;
     z-index: var(--dt-z-sticky);
     background-color: var(--dt-surface-card);
-    /* `border-control` rather than the hairline the rows are ruled with: the line under the
-       column names is the one rule that divides the table into two kinds of thing, and the
-       design draws it a step heavier than the rules between records. */
     border-bottom: var(--dt-border-width) solid var(--dt-border-control);
     font-size: var(--dt-label-font-size);
     line-height: var(--dt-label-line-height);
     font-weight: var(--dt-label-font-weight);
 }
 
-/*
-    A sortable column is a button in its header cell, and it inherits the header's own type rather
-    than a link's: the word is the column name whether or not it can be sorted by, so it must not
-    change size or colour when a column becomes sortable.
-*/
 .dt-table-head ::deep th button {
     display: inline-flex;
     align-items: center;
@@ -50,76 +27,43 @@
     border: 0;
     background: none;
     color: inherit;
-    /* The family is the document's; only the size, weight and leading have to be taken back
-       from the button reset, so the column name reads as a column name rather than as a link. */
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
     text-decoration: none;
 }
 
-/*
-    The column the rows are actually in order by, picked out in the brand colour. `aria-sort` is on
-    every sortable header - `SortState` answers "none" for the columns the rows are not ordered by
-    rather than dropping the attribute - so the inactive value has to be excluded by hand, or the
-    brand colour would pick out every column name at once and so pick out nothing.
-*/
+/* Every sortable header has aria-sort, inactive ones "none", so that value must be excluded. */
 .dt-table-head ::deep th[aria-sort]:not([aria-sort="none"]) button {
     color: var(--dt-brand);
 }
 
-/* The last cell is the row's actions, and it keeps its width even for a role that has none. */
 .dt-table-head ::deep th.dt-table-actions {
     width: 1%;
     white-space: nowrap;
 }
 
-/*
-    The rows the table draws itself. All three are a statement rather than data: centred and
-    quietened so they do not read as a record somebody could act on.
-*/
 .dt-table-state {
     color: var(--dt-ink-muted);
     text-align: center;
     padding: var(--dt-space-5);
 }
 
-/* The next action sits under the sentence rather than beside it, so it reads as the answer to it. */
 .dt-table-next {
     display: block;
     margin-top: var(--dt-space-3);
 }
 
-/*
-    The loading bars. One per row, full width of the cell, because the component does not know the
-    consumer's columns - a bar per column would be this file guessing at a shape only the screen
-    knows. The pulse and the fill are `dt-skeleton`'s, in `_theme.scss`, because a bar standing in
-    for a value that has not arrived is the same fact on every screen.
-*/
 .dt-table-skeleton td {
     padding: var(--dt-space-2);
 }
 
-/*
-    The pager is the table's foot rather than a bar under it, so the two are drawn as one box: the
-    scroll box gives up its bottom corners, and the pager below has no top edge or corners of its
-    own - the scroll box's bottom border is the line between them. A modifier on the scroll box
-    rather than `:has(+ .dt-pager)`, because this component already knows whether it drew the pager
-    and the markup can just say so.
-*/
 .dt-table-scroll--paged {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
 }
 
-/*
-    The row's own cells, which come from the consumer's RowTemplate and therefore carry the
-    consuming component's scope. `.dt-table-row` is this component's element, so it anchors the
-    selector the same way `.dt-table-head` does above.
-
-    The actions cell mirrors its header: the buttons stay on one line, at the trailing edge, under
-    the column the header reserved for them.
-*/
+/* ::deep because row cells come from the consumer's template. */
 .dt-table-row ::deep td.dt-table-actions {
     white-space: nowrap;
     text-align: end;

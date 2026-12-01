@@ -1,4 +1,4 @@
-/* A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption). */
+/* Illustration: literal colours and sizes are exempt from the design-token rule. */
 
 .dt-pic-request {
     display: flex;
@@ -31,7 +31,6 @@
     font-weight: 600;
 }
 
-/* A picture, not text: nothing in it can be selected, as nothing in an image can. */
 .dt-pic-request {
     -webkit-user-select: none;
     user-select: none;

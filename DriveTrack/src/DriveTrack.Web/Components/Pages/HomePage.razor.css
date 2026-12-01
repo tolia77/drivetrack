@@ -1,73 +1,25 @@
-/*
-    The landing page's own layout, and nothing else. Everything it is built from - the card surface,
-    the buttons, the type ramps and the muted utility, the shell's brand mark - is the shared
-    vocabulary, so what is left here is how the sections are arranged, the header laid over the
-    hero's photograph, and the two dark bands; the header's menus wear the theme's
-    `dt-landing-menu*` rules, because DtLanguageMenu draws one of them and a scoped rule here could
-    not reach it. The pictures - the hero's photograph and scene, the feature cards' drawings, the
-    phone, the closing band's route - are components of their own under `Components/Illustrations/`,
-    drawn in the artboard's colours, and none of their paint is here.
+/* ::deep wherever a child component draws the element (the icon's svg, the badge, the language switch). */
 
-    Every palette value is a `--dt-*` reference. What is literal is geometry the palette
-    does not name - the content width, the glyph tiles, the column counts and the phone breakpoint,
-    which a media query cannot read from a custom property at all.
-
-    The design writes its own figures for the hero (`gap: 56px`, a 42px headline), the section
-    headings (28px), the leads (15px and 17px) and the section padding. None of those exists in the
-    palette, and inventing tokens for one screen is how a scale stops being a scale, so each is taken
-    to the nearest published step: the gaps are the six-step spacing scale, the headline wears
-    `dt-type-display`, which the palette publishes for exactly one thing - a landing page's headline -
-    and the section headings wear the screen-title ramp one step under it.
-
-    `::deep` wherever the element is drawn by a child component - the icon's svg, the badge's span,
-    the language switch's select. A scoped rule is stamped with this page's attribute, and those
-    elements carry the child's.
-*/
-
-/* The header's positioning box while it lies over the hero and scrolls away with it. */
 .dt-landing {
     position: relative;
     background-color: var(--dt-surface-card);
     color: var(--dt-ink);
 }
 
-/* The design's content column: 1160px, centred, with the page padding either side. */
 .dt-landing-wrap {
     max-width: 72.5rem;
     margin: 0 auto;
     padding: 0 var(--dt-space-6);
 }
 
-/*
-    The header and footer span the whole window instead, 48px in from either edge: the margin is
-    the 16px the shared padding leaves short, because the token gate admits no arithmetic there.
-*/
+/* 48px from each edge: the token gate admits no arithmetic on the shared padding. */
 .dt-landing-wrap--wide {
     max-width: none;
     margin: 0 var(--dt-space-4);
 }
 
-/* ---------------------------------------------------------------- header */
-
-/*
-    The header lies over the hero's photograph, see-through, in the navigation's light inks - and
-    turns back into the white header once the page scrolls (the design's note: "turns white again on
-    scroll"). Every colour that changes between the two is one of the `--landing-head-*` properties
-    below, set here to the photograph's values; the theme reads them too, for the language menu's
-    button, which DtLanguageMenu draws outside this page's scope.
-
-    The design's translucent whites are not palette values, so each is the nearest dark-ground
-    token: the hairline is `nav-divider`, the ghost button's edge `nav-control-border`, the hover
-    `nav-hover-bg`. The ring is `focus-ring-on-dark`, as on every dark ground.
-
-    By default the header is absolute: laid over the top of the page, taking no room, and scrolled
-    away with the hero. That is the whole of it for a browser without scroll-driven animations, so
-    it never floats see-through over the white sections further down. Where the browser has them,
-    the block after this pins it to the top instead - fixed rather than sticky, because a sticky
-    header holds its place in the flow and the hero has to start under it - and recolours it over
-    the first 72px of scroll, the header's own height. No script: the root scroller is the
-    animation's clock.
-*/
+/* Absolute over the hero by default. Where scroll-driven animations exist, the block below pins it (fixed, not sticky,
+   so the hero starts under it) and recolours it over the first 72px of scroll, with no script. */
 .dt-landing-header {
     --landing-head-ink: var(--dt-ink-inverse);
     --landing-head-muted: var(--dt-nav-ink);
@@ -94,17 +46,12 @@
         animation-range: 0 4.5rem;
     }
 
-    /*
-        Below the pinned header rather than under it: an anchor jump lands the section's heading
-        where it can be read, not behind the bar it was chosen from. Only here, where the header is
-        pinned; where it scrolls away there is nothing to stop short of.
-    */
+    /* Anchor jumps stop below the pinned header. */
     .dt-landing-section {
         scroll-margin-top: 4.5rem;
     }
 }
 
-/* Today's white header: the values every `--landing-head-*` property ends the scroll at. */
 @keyframes dt-landing-header-to-white {
     to {
         --landing-head-ink: var(--dt-ink);
@@ -118,11 +65,7 @@
     }
 }
 
-/*
-    Registered as colours, so the animation blends each one from the photograph's value to the
-    white header's rather than flipping it halfway; a browser that cannot register them still
-    flips, which is the same header a frame sooner or later.
-*/
+/* Registered as colours so the animation blends rather than flips. */
 @property --landing-head-ink {
     syntax: "<color>";
     inherits: true;
@@ -172,7 +115,6 @@
     min-height: 4.5rem;
 }
 
-/* The shell's lock-up: the mark is `dt-nav__mark`, the wordmark the brand's. */
 .dt-landing-brand {
     display: flex;
     align-items: center;
@@ -214,7 +156,6 @@
     gap: var(--dt-space-2);
 }
 
-/* Who is signed in: the initials disc and the full name, inside the account menu's button. */
 .dt-landing-me {
     display: flex;
     align-items: center;
@@ -240,7 +181,6 @@
     font-weight: var(--dt-h1-font-weight);
 }
 
-/* A hairline between the language and the account controls. */
 .dt-landing-divider {
     flex: none;
     width: var(--dt-border-width);
@@ -249,10 +189,6 @@
     background-color: var(--landing-head-rule);
 }
 
-/*
-    Sign in in the header: the framework's own button machinery on a transparent face - edged in
-    light on the photograph, borderless once the header is white.
-*/
 .dt-landing-ghost {
     --bs-btn-color: var(--landing-head-ink);
     --bs-btn-bg: transparent;
@@ -265,10 +201,7 @@
     --bs-btn-active-border-color: var(--landing-head-control);
 }
 
-/*
-    The ring follows the ground: on the photograph the dark-ground amber, once white the product's
-    teal. `.btn:focus` named as well, because the theme rings a clicked button on `:focus`.
-*/
+/* `.btn:focus` too: the theme rings a clicked button on :focus. */
 .dt-landing-header .btn:focus,
 .dt-landing-header .btn:focus-visible,
 .dt-landing-header a:focus-visible {
@@ -276,12 +209,7 @@
     outline-offset: var(--dt-border-width-focus);
 }
 
-/* ---------------------------------------------------------------- sections */
-
-/*
-    The design pads a section by `space-6 + space-4`; the token scan reads a sum as a literal, so it
-    is the largest step on its own. Its scroll margin is with the pinned header, above.
-*/
+/* The token scan reads a sum as a literal, so this is the largest single step. */
 .dt-landing-section {
     padding: var(--dt-space-6) 0;
 }
@@ -316,10 +244,7 @@
     margin: 0;
 }
 
-/*
-    `minmax(0, 1fr)` rather than `1fr` on every track: a bare `1fr` will not shrink below its
-    content's min-content width, and the board's nowrap cells made that wider than a phone.
-*/
+/* minmax(0, 1fr): a bare 1fr will not shrink below its content's min-content width. */
 .dt-landing-grid {
     display: grid;
     gap: var(--dt-space-4);
@@ -333,7 +258,6 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* A card of the shared surface (`dt-card`) holding a glyph, a title and its words. */
 .dt-landing-tile {
     display: flex;
     flex-direction: column;
@@ -352,11 +276,6 @@
     margin: 0;
 }
 
-/*
-    A feature card that opens on a picture. The picture's panel runs to the card's edges - so the
-    card gives up its own padding and hands it to the words under the panel - on the page's tint,
-    ruled off from the words by a hairline. Its height is fixed so the three titles line up.
-*/
 .dt-landing-tile--pictured {
     gap: 0;
     padding: 0;
@@ -378,7 +297,7 @@
     padding: var(--dt-space-4) var(--dt-space-5) var(--dt-space-5);
 }
 
-/* The card title carries its glyph, in the brand. `::deep`: the svg is Icon's. */
+/* ::deep on the glyph: the svg is Icon's. */
 .dt-landing-tile--pictured .dt-landing-tile-title {
     display: flex;
     align-items: center;
@@ -389,17 +308,7 @@
     color: var(--dt-brand);
 }
 
-/* ---------------------------------------------------------------- hero */
-
-/*
-    The hero stands on the design's photograph (LandingHeroPhoto, placed first, which fills the
-    section) under its scrim, with the header laid over its top. What shows while the photograph
-    loads is that component's own slate.
-
-    Its top is kept clear of the header by a spacer rather than by padding: the design's 128px is
-    the header's own 72px and the air under it, which is geometry the header's height already
-    writes as a figure, where a padding is a palette value the token rule holds to the spacing steps.
-*/
+/* A spacer rather than padding clears the header: padding must use spacing tokens, the header height is geometry. */
 .dt-landing-hero-section {
     position: relative;
     overflow: hidden;
@@ -412,12 +321,6 @@
     height: 8rem;
 }
 
-/*
-    The pitch beside the scene. The scene's column is the artboard's 600px at most and shrinks with
-    the page; the pitch takes the rest. Where both no longer fit side by side the hero is one
-    column, the pitch first: it is what the page is for, so the picture follows it rather than
-    pushing it below the fold.
-*/
 .dt-landing-hero {
     position: relative;
     display: grid;
@@ -432,23 +335,13 @@
     gap: var(--dt-space-4);
 }
 
-/*
-    The headline is drawn larger than any step of the type scale - the design writes 46px, and the
-    palette's largest, `display`, is 32. Inventing a token for one headline is how a scale stops
-    being a scale, so it is the CSS absolute size one above `xx-large` instead: a keyword rather
-    than a figure, and the nearest size the platform names to the one the design draws. The line
-    height follows the font rather than a ramp built for a smaller size.
-*/
+/* A keyword size above xx-large: the design's 46px exceeds the type scale's largest step. */
 .dt-landing-title {
     color: var(--dt-ink-inverse);
     font-size: xxx-large;
     line-height: normal;
 }
 
-/*
-    One step above body text: the lead is read before the reader has decided to read anything. In
-    the navigation's light ink on the photograph, over the `dt-muted` it carries.
-*/
 .dt-landing-hero-section .dt-landing-lead {
     color: var(--dt-nav-ink);
 }
@@ -465,10 +358,6 @@
     gap: var(--dt-space-3);
 }
 
-/*
-    The three things a client can count on, in the light ink, each ticked in the amber the palette
-    names for the dark ground - the design's tick colour on the photograph.
-*/
 .dt-landing-ticks {
     display: flex;
     flex-wrap: wrap;
@@ -491,14 +380,7 @@
     color: var(--dt-focus-ring-on-dark);
 }
 
-/* ---------------------------------------------------------------- steps */
-
-/*
-    The four discs sit on one dashed line, drawn by the list behind them from the first disc's
-    centre to the last's - which starts a quarter of the row from the right, so the line stops a
-    quarter of the row less half a disc short of the end. Each disc wears a ring of the page's own
-    ground, so the line stops short of it rather than running into it.
-*/
+/* The dashed line runs between the first and last disc centres; each disc wears a ring of page ground so the line stops short. */
 .dt-landing-steps {
     position: relative;
     margin: 0;
@@ -536,14 +418,10 @@
     font-weight: var(--dt-display-font-weight);
 }
 
-/* The last step is the parcel arriving, so its disc is the success colour. */
 .dt-landing-step-no--done {
     background-color: var(--dt-success);
 }
 
-/* ---------------------------------------------------------------- questions */
-
-/* The questions as one column, and the phone beside them in the artboard's 380px column. */
 .dt-landing-faq-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 23.75rem);
@@ -561,19 +439,12 @@
     padding: var(--dt-space-4) var(--dt-space-5);
 }
 
-/* ---------------------------------------------------------------- the dark bands */
-
-/* The call to action and the footer stand on the navigation's own ground; the hero on a dark photograph. */
 .dt-landing-dark {
     background-color: var(--dt-nav-bg);
     color: var(--dt-nav-ink);
 }
 
-/*
-    `focus-ring` is teal-700, which all but disappears on `nav-bg`; the palette declares
-    `focus-ring-on-dark` for exactly this ground, as the navigation uses it. `.btn:focus` named as
-    well, because the theme rings a clicked button on `:focus` and would otherwise win.
-*/
+/* focus-ring vanishes on nav-bg, so use focus-ring-on-dark; `.btn:focus` too, or the theme's ring wins. */
 .dt-landing-dark ::deep :focus-visible,
 .dt-landing-dark ::deep .btn:focus,
 .dt-landing-dark ::deep .dt-lang__select:focus,
@@ -583,7 +454,6 @@
     outline-offset: var(--dt-border-width-focus);
 }
 
-/* The route is drawn behind the band's words, so the band is its positioning box and clips it. */
 .dt-landing-cta {
     position: relative;
     overflow: hidden;
@@ -676,13 +546,6 @@
     flex-grow: 1;
 }
 
-/* ---------------------------------------------------------------- narrower screens */
-
-/*
-    The hero and the questions are two columns only while the pictures beside them fit at the size
-    the design draws them: the scene needs its 600px and the pitch a readable measure beside it.
-    Narrower, each is one column, words first, the picture under them.
-*/
 @media (max-width: 1079.98px) {
     .dt-landing-hero,
     .dt-landing-faq-row {
@@ -690,13 +553,7 @@
     }
 }
 
-/* ---------------------------------------------------------------- phone */
-
-/*
-    Stated desktop-first, with the phone as the exception, because that is the direction
-    `_theme.scss` states the shell in - and the two have to switch on the same edge. The theme
-    derives `640.98px` from `$dt-breakpoint-phone`; this file is not Sass and has to write it out.
-*/
+/* 640.98px is $dt-breakpoint-phone-max written out: this file is not Sass. */
 @media (max-width: 640.98px) {
     .dt-landing-wrap {
         padding: 0 var(--dt-space-4);
@@ -706,18 +563,12 @@
         margin: 0;
     }
 
-    /*
-        The design's phone header: one 60px row - the brand, the language and the menu button. The
-        section anchors and every way in move behind that button, so the row never has to wrap and
-        the header can stay over the hero and pinned to the top as it does on a wider screen.
-    */
     .dt-landing-headrow {
         flex-wrap: nowrap;
         gap: var(--dt-space-2);
         min-height: 3.75rem;
     }
 
-    /* The person's menu button and the phone's own are the theme's, with the rest of the menus. */
     .dt-landing-sections,
     .dt-landing-divider,
     .dt-landing-account > .btn {
@@ -739,7 +590,6 @@
         }
     }
 
-    /* Under the 60px header: the design's 100px is its height and the air under it. */
     .dt-landing-hero-section::before {
         height: 6.25rem;
     }
@@ -751,28 +601,21 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
-    /* The words alone: the scene is not drawn on a phone, and neither is the phone beside the questions. */
     .dt-landing-hero ::deep .dt-pic-scene,
     .dt-landing-faq-row ::deep .dt-pic-phonewrap {
         display: none;
     }
 
-    /* The headline at the type scale's own largest step: the design's size would break every word. */
     .dt-landing-title {
         font-size: var(--dt-display-font-size);
         line-height: var(--dt-display-line-height);
     }
 
-    /* The hero's actions and the closing band's, one to a row and the full width. */
     .dt-landing-actions .btn {
         flex: 1 1 100%;
         justify-content: center;
     }
 
-    /*
-        The steps one under another, each disc beside its title and words, and the dashed line now
-        running down through the discs' centres instead of across them.
-    */
     .dt-landing-steps {
         row-gap: var(--dt-space-5);
     }
@@ -803,7 +646,6 @@
         align-items: stretch;
     }
 
-    /* The footer's brand and tagline across the top, the two link columns side by side under it. */
     .dt-landing-foot-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--dt-space-5) var(--dt-space-4);

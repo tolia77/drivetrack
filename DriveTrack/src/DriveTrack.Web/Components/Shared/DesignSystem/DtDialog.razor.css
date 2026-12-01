@@ -1,57 +1,24 @@
-/*
-    Every palette value is a token, and so are the two widths: the design
-    publishes `dialog-narrow` for a form and `dialog-wide` for a dialog holding two map columns, and
-    a panel that restated either figure would be a second place to change it.
-
-    `width` is the pair's other half and stays a viewport figure, because it is geometry: it keeps
-    the panel inside a phone's screen with a margin either side, which no token can know about. The
-    max-width then stops it stretching into a line nobody can read on a desktop. A single value
-    could do one or the other, not both.
-*/
-
 .dt-dialog {
     width: 92vw;
     max-width: var(--dt-dialog-narrow);
-    /* The panel owns the padding, so the surface can run edge to edge if a screen wants it to. */
     padding: 0;
     border: var(--dt-border-width) solid var(--dt-border);
     border-radius: var(--dt-radius-lg);
     background-color: var(--dt-surface-card);
     color: var(--dt-ink);
     box-shadow: var(--dt-shadow-dialog);
-    /*
-        The panel does not scroll; the body inside it does. A `<dialog>` is given
-        `overflow: auto` by the browser's own stylesheet, so a tall form produced
-        two scrollbars - one on the element and one on the body - and dragging the
-        outer one moved the head and the actions off the screen along with the
-        form. Clipped here, the only thing that scrolls is the part meant to.
-    */
+    /* <dialog> gets overflow: auto from the UA stylesheet; clipped so only the body scrolls. */
     overflow: hidden;
 }
 
-/*
-    The opt-in wide panel. Same `width` as the default, so a phone is unaffected and the dialog
-    still sits inside the viewport; only the desktop ceiling moves, far enough for two map columns
-    to be worth looking at.
-*/
 .dt-dialog-wide {
     max-width: var(--dt-dialog-wide);
 }
 
-/*
-    The scrim. `::backdrop` is the browser's own pseudo-element for a modal dialog - the same
-    mechanism ReconnectModal already styles - so the overlay needs no extra element and no z-index
-    of its own.
-*/
 .dt-dialog::backdrop {
     background-color: var(--dt-backdrop);
 }
 
-/*
-    Three bands, and the middle one takes the slack: the panel is bounded by the viewport rather
-    than by its contents, so a form longer than the screen scrolls inside its own body instead of
-    growing a dialog whose actions are off the bottom of the page.
-*/
 .dt-dialog-panel {
     display: flex;
     flex-direction: column;
@@ -60,19 +27,9 @@
 
 .dt-dialog-head {
     display: flex;
-    /*
-        Centred, not `flex-start`. The dismiss carries a `touch-target` floor, so
-        it is the tallest thing in this row whatever the title does; aligned to the
-        start, the title sat on the top edge while the glyph centred itself inside
-        its own 2.75rem box, and the two read as being on different lines.
-    */
     align-items: center;
     justify-content: space-between;
     gap: var(--dt-space-3);
-    /*
-        `dialog-padding` on every side, as the body and the actions have it: the title, the form and
-        the buttons share one edge, and the head stays one compact line tall.
-    */
     padding: var(--dt-dialog-padding);
     border-bottom: var(--dt-border-width) solid var(--dt-border);
 }
@@ -81,17 +38,8 @@
     margin: 0;
 }
 
-/*
-    A hit area a thumb can find, which is what `touch-target` is declared for. The button carries
-    only a glyph, so without a floor it would be as small as the glyph is.
-
-    The floor is taller than the title's line, and left alone it set the height of the whole head.
-    A negative margin hands the difference back, so the row is as tall as the title and the hit
-    area overhangs into the head's padding - still the full target, no longer the thing the head
-    is sized by. The same margin at the inline end keeps the button as far from the right edge as
-    from the top, because the head's padding is the same on both. `dialog-dismiss-overhang` is
-    derived from the title line and the target, so it follows both.
-*/
+/* The touch-target floor is taller than the title line; the negative margin lets the hit area
+   overhang into the head's padding instead of setting the head's height. */
 .dt-dialog-dismiss {
     position: relative;
     flex: none;
@@ -106,11 +54,7 @@
     color: var(--dt-ink-muted);
 }
 
-/*
-    The hover surface, drawn at control height rather than across the whole hit area: a 2.75rem
-    square nearly fills the head and reads as a second band, where a control-height one matches
-    the buttons in the foot. A pseudo-element, so the target stays the size it is.
-*/
+/* Hover surface at control height, as a pseudo-element so the hit area keeps its size. */
 .dt-dialog-dismiss::before {
     content: "";
     position: absolute;
@@ -123,12 +67,11 @@
     transition: background-color 100ms ease-out;
 }
 
-/* The glyph above the surface it now sits on. */
 .dt-dialog-dismiss ::deep .dt-icon {
     position: relative;
 }
 
-/* Pointer devices only: on a touch screen `:hover` sticks to whatever was last tapped. */
+/* Pointer devices only: on touch screens :hover sticks after a tap. */
 @media (hover: hover) {
     .dt-dialog-dismiss:hover {
         color: var(--dt-ink);
@@ -151,37 +94,19 @@
     color: var(--dt-ink);
 }
 
-/*
-    The foot. Reversed on purpose: every dialog in this product writes its primary action first,
-    because that is the order the markup reads in and the order a keyboard reaches them in, and the
-    design puts Cancel to the left of the primary action on screen. `row-reverse` with the row
-    packed at the start is what gives both - the pair sits at the trailing edge, with the primary
-    action outermost.
-
-    Wrapping rather than scrolling: on a narrow viewport three actions stack instead of being pushed
-    off the edge of the panel.
-*/
+/* Primary action is first in the DOM; row-reverse puts it at the trailing edge with Cancel left of it. */
 .dt-dialog-actions {
     display: flex;
     flex-direction: row-reverse;
     flex-wrap: wrap-reverse;
     justify-content: flex-start;
     gap: var(--dt-space-2);
-    /* The same inset as the head and the body, on every side. */
     padding: var(--dt-dialog-padding);
     border-top: var(--dt-border-width) solid var(--dt-border);
 }
 
-/*
-    On a phone the actions stretch to the full width instead of huddling at one edge: a thumb
-    reaches a full-width button wherever the hand is holding the device.
-
-    A column rather than full-width flex items in the reversed row above: a row-reverse that wraps
-    reverse puts each action on its own line and stacks the lines bottom-up, which would leave the
-    primary action last on screen while it stays first in the DOM and first for a keyboard - the
-    meaningful-sequence failure WCAG 1.3.2 is about. In a column the actions read in the order they
-    are written, and `stretch` gives the full width the reversed row was being asked for.
-*/
+/* A column on phones: a wrapping row-reverse would put the primary action last on screen while it is
+   first in DOM and tab order (WCAG meaningful sequence). */
 @media (max-width: 640.98px) {
     .dt-dialog-actions {
         flex-direction: column;

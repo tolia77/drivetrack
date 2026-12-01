@@ -3,46 +3,19 @@ using DriveTrack.Application.Common;
 
 namespace DriveTrack.Web.Components.Pages.Admin;
 
-/// <summary>
-/// What the client edit dialog is bound to, and the two decisions that dialog takes: which stored
-/// values a freshly opened form carries, and which of them the update command sends.
-/// <para>
-/// Both live in a class rather than in <c>ClientsPage.razor</c>'s <c>@code</c> block for the reason
-/// <see cref="PasswordBox"/> does, and the reason is sharper here than usual: the test harness takes
-/// a static first render only, so no test can click Edit, and until this lift nothing in the tree
-/// observed either decision. Dropping the address out of <see cref="Fill"/> would have sent a
-/// present-null address on every administrator edit — refused 422 by
-/// <c>ClientAccountStateValidator</c>, which has a rule for it — with the whole suite still green.
-/// </para>
-/// </summary>
 internal sealed class ClientEditForm
 {
-    /// <summary>The bound given-name box.</summary>
     public string? FirstName { get; set; }
 
-    /// <summary>The bound family-name box.</summary>
     public string? LastName { get; set; }
 
-    /// <summary>The bound address box.</summary>
     public string? Email { get; set; }
 
-    /// <summary>The bound phone box.</summary>
     public string? PhoneNumber { get; set; }
 
-    /// <summary>The bound password box; null whenever the administrator has typed nothing.</summary>
     public string? Password { get; set; }
 
-    /// <summary>
-    /// Loads the row the administrator clicked Edit on into the boxes they are about to see.
-    /// </summary>
-    /// <param name="client">The client account as the roster last read it.</param>
-    /// <remarks>
-    /// Every stored field is carried, because the command says what the form shows: a box
-    /// left as the administrator found it has to send the value that was already there, and an empty
-    /// address box is refused rather than read as "unchanged". The password is the one exception —
-    /// only a hash is stored, so there is nothing to pre-fill it with, and empty is exactly
-    /// what "leave the password alone" looks like.
-    /// </remarks>
+    // Every stored field is carried: an untouched box must resend its value, and an empty address is refused, not read as unchanged.
     public void Fill(ClientAccount client)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -54,13 +27,7 @@ internal sealed class ClientEditForm
         Password = null;
     }
 
-    /// <summary>The command for a filled-in edit form.</summary>
-    /// <returns>The partial edit this form describes.</returns>
-    /// <remarks>
-    /// Named arguments throughout: the command's last two parameters are both
-    /// <c>Optional&lt;string?&gt;</c>, so transposing the password and the address would compile and
-    /// would send the administrator's new password as the account's sign-in address.
-    /// </remarks>
+    // Named arguments: the last two parameters are both Optional<string?>, so transposing them would still compile.
     public UpdateClientCommand ToCommand() =>
         new(
             FirstName: Optional<string?>.Present(FirstName),

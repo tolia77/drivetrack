@@ -6,38 +6,17 @@
 @inject IStringLocalizer<UiText> Localizer
 @inherits CircuitScopedComponent
 
-@* What a signed-in user of any role reads about themselves, and the
-   three things they can change about it.
-
-   One screen rather than three, because they are one thing a user came here to do. Three dialogs
-   rather than one form, because they are three operations with three different refusals: a name is
-   a 422 on the merged row, an address can collide with another account and answer 409, and a
-   password needs the current one before it will move at all.
-
-   [Authorize] carries no roles, and there is no <AuthorizeView> anywhere below. Who may read or
-   change *this* profile is decided by IAccessGuard.RequireSelf inside IUserService and nowhere else
-   - which is also what lets an administrator act on a client's profile without a second guard
-   member.
-
-   Written as independent @if blocks rather than if/else chains: an `else` at markup level is a
-   rendered text node as far as the source is concerned, and the localization scan reads it as an
-   untranslated word. The conditions are mutually exclusive, so the result is the same. *@
+@* Access is decided by IAccessGuard.RequireSelf inside IUserService, not by roles here.
+   Independent @if blocks, not else: the localization scan reads a markup-level else as untranslated text. *@
 
 <PageTitle>@Localizer["ProfileTitle"]</PageTitle>
 
-@* The screen's title, in the shared heading row. Nothing beside it: the three things a user can
-   change here are actions on the records the cards below hold rather than on the screen, so they
-   stay beside what they change. The wrapper is written all the same,
-   because the product has one heading shape and a reader moving between screens should not be
-   shown two different ways of starting a page. *@
 <div class="dt-page-head mb-4">
     <h1 class="dt-type-h1">
         <Icon Name="IconName.Profile" />@Localizer["ProfileTitle"]
     </h1>
 </div>
 
-@* Rendered at page level as well as inside each dialog: a refusal the user can act on has to be
-   visible whether the dialog is still open or has already been dismissed. *@
 <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
 
 @if (_profile is null)
@@ -47,11 +26,6 @@
 
 @if (_profile is not null)
 {
-    @* The "Profile" screen of the DriveTrack screens design: a two-column grid, the record's
-       details across both columns on top with their edit in the head, and the two credentials -
-       the address and the password - each in a card of its own below, each with the action that
-       changes it. Every action sits with the thing it changes rather than all three in one head.
-       The screen's own <h1> names the screen ("my profile"); each card names what it holds. *@
     <div class="dt-profile-layout">
         <DtCard Title="@Localizer["YourDetails"]" Class="dt-profile-card">
             <Actions>
@@ -68,9 +42,7 @@
 
                         <dt>@Localizer["Role"]</dt>
                         <dd>
-                            @* One branch per role rather than a composed key: a key built at run time
-                               is a key no test can see, and the catalogue is closed against the keys
-                               components ask for in both directions. *@
+                            @* One branch per role, not a composed key: a key built at run time is invisible to the catalogue check. *@
                             @if (_profile.Role == UserRole.Admin)
                             {
                                 <DtBadge Variant="DtBadgeVariant.Role">@Localizer["RoleAdmin"]</DtBadge>
@@ -89,8 +61,6 @@
                             }
                         </dd>
 
-                        @* No role but a client has a row to keep a number in, so the row
-                           appears exactly when there is one to show. *@
                         @if (_profile.PhoneNumber is not null)
                         {
                             <dt>@Localizer["PhoneNumber"]</dt>
@@ -124,8 +94,6 @@
             <div class="dt-credential">
                 <div>
                     <span class="dt-credential__label">@Localizer["CurrentPassword"]</span>
-                    @* A mask, not a value: only a hash is stored, so there is nothing to show
-                       but the fact that one is set. *@
                     <span class="dt-credential__value dt-credential__mask" aria-hidden="true">••••••••••</span>
                 </div>
                 <p class="dt-credential__hint">@Localizer["PasswordHint"]</p>
@@ -139,13 +107,7 @@
 
 <DtDialog @ref="_editDialog" Title="@Localizer["EditProfileTitle"]" OnClosed="ClearFailures">
     <ChildContent>
-        @* Repeated inside the dialog, not only at the top of the page: a native <dialog> opened with
-           showModal() sits in the top layer with everything behind it inert, so a banner rendered up
-           there is invisible to the user who just pressed Save and got a 422.
-
-           InlineFields is computed rather than written out, because the phone box is only offered
-           to a client: claiming a field this render does not show would be the one way a refusal
-           could go missing. *@
+        @* Repeated inside the dialog: showModal() makes the page-level banner unreachable. *@
         <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
         <div class="mb-4">
             <label class="form-label" for="profile-first-name">@Localizer["FirstName"]</label>
@@ -157,9 +119,6 @@
             <input id="profile-last-name" class="form-control" @bind="_form.LastName" />
             <DtFieldError Field="LastName" Failures="_failures" />
         </div>
-        @* Only a client has a row to store a number in, so only a client is offered
-           the box. ProfileEdit.ToProfileCommand leaves the field absent for everybody else, which is
-           what stops a dispatcher's own rename being refused for a number they were never shown. *@
         @if (_isClient)
         {
             <div class="mb-4">
@@ -171,12 +130,8 @@
         }
     </ChildContent>
     <Actions>
-        @* The handler is a method rather than a lambda in the attribute: a `=>` here would close the
-           tag as far as the localization markup scan is concerned, and everything after it would be
-           read as rendered English. *@
-        @* Disabled while this save is in flight, and only this one: the circuit yields at the
-           await, so a second click would dispatch a second write. Each dialog carries its own
-           flag, so a save here leaves the other two dialogs alone. *@
+        @* A method, not a lambda: a `=>` here breaks the localization markup scan. *@
+        @* Disabled while saving: the circuit yields at the await, so a second click would send a second write. *@
         <button type="button" class="btn btn-secondary dt-profile-save" disabled="@_savingProfile"
                 @onclick="SaveProfileAsync">
             <Icon Name="IconName.Confirm" />@Localizer["Save"]
@@ -210,9 +165,7 @@
         </div>
     </ChildContent>
     <Actions>
-        @* The double-click that misreports rather than merely duplicating: the second click sends
-           the current password the first has already replaced, and the user is told their change
-           failed when it did not. *@
+        @* A double click here would resend the already-replaced current password and report a false failure. *@
         <button type="button" class="btn btn-secondary dt-password-save" disabled="@_savingPassword"
                 @onclick="SavePasswordAsync">
             <Icon Name="IconName.Confirm" />@Localizer["Save"]
@@ -233,7 +186,6 @@
         </div>
     </ChildContent>
     <Actions>
-        @* Disabled while this save is in flight, for the same reason as the other two dialogs. *@
         <button type="button" class="btn btn-secondary dt-email-save" disabled="@_savingEmail"
                 @onclick="SaveEmailAsync">
             <Icon Name="IconName.Confirm" />@Localizer["Save"]
@@ -246,39 +198,15 @@
 
 @code {
 
-    /// <summary>
-    /// Drops the refusals when the form is dismissed, however it was dismissed.
-    /// <para>
-    /// A refusal claimed by a box inside the dialog is subtracted from the banner outside it,
-    /// so leaving the list populated past the close would leave that sentence with nowhere on the
-    /// page to render - invisible, which is the outcome this whole change exists to prevent.
-    /// Hung off <c>OnClosed</c> rather than off the cancel handler because Escape and the backdrop
-    /// dismiss the dialog too, and the component routes all three through one event.
-    /// </para>
-    /// </summary>
+    // On OnClosed so Escape and backdrop dismissals clear too; an inline-claimed refusal would otherwise render nowhere.
     private void ClearFailures() => _failures = [];
     private readonly ProfileEditForm _form = new();
 
-    /// <summary>
-    /// The boxes the three dialogs between them render, which is what every banner on this page
-    /// subtracts. One list for all of them, because they share <c>_failures</c>: a per-dialog list
-    /// would leave a password refusal showing twice - inline in its own dialog, and again in the
-    /// banner of the other two.
-    /// <para>
-    /// The phone number joins it only for a client, for the reason that box is offered only to a
-    /// client. Everything not named here still reaches the banner. <c>AUTH_CURRENT_PASSWORD_INCORRECT</c>
-    /// and <c>AUTH_EMAIL_ALREADY_IN_USE</c> are raised with no field, but <c>FailureKeys</c> pins
-    /// them to <c>CurrentPassword</c> and <c>Email</c>. Only one dialog renders each of those boxes
-    /// while all three claim them; that holds because each dialog's own save raises only its own
-    /// code - the password change is the only one that can refuse the current password, and the
-    /// e-mail change the only one that can refuse an address.
-    /// </para>
-    /// </summary>
+    // One list for all three dialogs because they share _failures; safe since each save raises only its own codes.
     private string InlineFields => _isClient
         ? "FirstName,LastName,PhoneNumber,CurrentPassword,NewPassword,NewPasswordConfirmation,Email"
         : "FirstName,LastName,CurrentPassword,NewPassword,NewPasswordConfirmation,Email";
 
-    // The avatar's two letters: the first of each name, upper-cased in the culture being read.
     private string Initials => _profile is null
         ? string.Empty
         : string.Concat(
@@ -294,20 +222,13 @@
     private IReadOnlyList<ScreenFailure> _failures = [];
     private bool _isClient;
 
-    // Three flags rather than one, because these are three independent dialogs: a single shared
-    // flag would grey out the save in a dialog the user is not even in. The password one is the
-    // case that misreports rather than merely duplicating - the second click sends the current
-    // password the first click has already changed, so a change that succeeded comes back as
-    // AUTH_CURRENT_PASSWORD_INCORRECT.
     private bool _savingProfile;
     private bool _savingPassword;
     private bool _savingEmail;
 
     protected override async Task OnInitializedAsync()
     {
-        // The circuit outlives the request that opened it, so the cookie can be gone by the time a
-        // screen calls a service. Raising the contract's own code here is what puts that case
-        // through the single session-expiry boundary instead of a per-screen redirect.
+        // The circuit outlives the request, so the cookie may be gone; raising the code routes it through the session-expiry boundary.
         if (!Caller.IsAuthenticated)
         {
             throw new ForbiddenException(
@@ -322,8 +243,6 @@
     {
         _profile = await Users.GetProfileAsync(Caller.UserId, CircuitToken);
 
-        // Read from the profile rather than from ICurrentUser: the two agree, and the one the screen
-        // renders is the one it should decide from.
         _isClient = _profile.Role == UserRole.Client;
     }
 
@@ -348,7 +267,6 @@
     {
         _failures = [];
 
-        // Never pre-filled: only a hash is stored, so there is nothing to pre-fill them with.
         ClearPasswords();
 
         if (_passwordDialog is not null)
@@ -380,9 +298,6 @@
             return;
         }
 
-        // Set before the await and cleared in the finally: the button is disabled from the moment
-        // the first click is handled until the server has answered, so a second click has nothing
-        // to act on.
         _savingProfile = true;
 
         try
@@ -407,15 +322,10 @@
             _savingProfile = false;
         }
 
-        // Cleared on the way out, not only when a dialog opens: the banner is rendered at page level
-        // as well as inside the dialog, so a refused attempt that is then corrected and accepted
-        // would otherwise leave the failure standing on the page behind the closed dialog,
-        // contradicting the values the user can see were written.
+        // Cleared on success too: the page-level banner would otherwise outlive the closed dialog.
         _failures = [];
 
-        // Outside the try, because the write has already committed by now: a refetch that failed
-        // inside it would be caught and rendered as though the edit had been refused, which is the
-        // one thing the user must not be told.
+        // Outside the try: the write has committed, so a failed refetch must not read as a refusal.
         await CloseEditAsync();
         await ReloadAsync();
     }
@@ -427,9 +337,6 @@
             return;
         }
 
-        // Set before the await and cleared in the finally. Without it the second click sends the
-        // current password the first click has already changed, and a change that succeeded is
-        // reported back as AUTH_CURRENT_PASSWORD_INCORRECT.
         _savingPassword = true;
 
         try
@@ -444,8 +351,7 @@
         }
         catch (DriveTrackException failure)
         {
-            // A refused change must not render the submitted passwords back, exactly as the two
-            // account forms do not.
+            // Never render submitted passwords back.
             ClearPasswords();
             _failures = FailureKeys.For(failure);
 
@@ -460,10 +366,6 @@
         _failures = [];
 
         await ClosePasswordAsync();
-
-        // Nothing here signs the user out: ending sessions is the session revalidation's job, not
-        // this screen's. There is nothing on this screen to refetch either -
-        // a password has no readable form.
     }
 
     private async Task SaveEmailAsync()
@@ -473,9 +375,6 @@
             return;
         }
 
-        // Set before the await and cleared in the finally: the button is disabled from the moment
-        // the first click is handled until the server has answered, so a second click has nothing
-        // to act on.
         _savingEmail = true;
 
         try
@@ -504,10 +403,7 @@
 
     private void ClearPasswords() => _form.ClearPasswords();
 
-    // The three closers clear the banner on the way out, and that is not tidying. The banner is
-    // rendered at page level as well as inside each dialog, so a refusal followed by Cancel would
-    // otherwise leave a red alert standing over values nothing changed - the page asserting a
-    // failure about an edit the user abandoned.
+    // Closers clear the banner, or a refusal would linger on the page after Cancel.
     private async Task CloseEditAsync()
     {
         _failures = [];

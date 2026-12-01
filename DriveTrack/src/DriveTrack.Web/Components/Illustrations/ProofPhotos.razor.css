@@ -1,5 +1,4 @@
-/* A picture, not interface: the artboard's own colours and sizes (see DesignTokenTests' exemption).
-   `::deep` for the glyph, which the Icon component draws. */
+/* Illustration: literal colours and sizes are exempt from the design-token rule. ::deep for the glyphs the Icon component draws. */
 
 .dt-pic-photos {
     display: grid;

@@ -1,25 +1,12 @@
 namespace DriveTrack.Web.Components.Shared.Screens;
 
-/// <summary>
-/// Which page numbers a pager draws, and where it draws a gap between them.
-/// <para>
-/// The design system's rule, as a pure function so it can be asserted on its own: up to seven pages
-/// are all shown; past that the first page, the last page and the current page with one on each side
-/// are shown, widened to the three pages at an end when the current page is near it, and a gap marks
-/// every place where numbers are skipped. Nine pages at page 1 is <c>1 2 3 … 9</c>; at page 5 it is
-/// <c>1 … 4 5 6 … 9</c>.
-/// </para>
-/// </summary>
+// Up to seven pages are all shown; beyond that the first, the last and the current page with one
+// neighbour each, widened to three pages near an end, with null marking each gap.
+// Nine pages at page 1: 1 2 3 … 9; at page 5: 1 … 4 5 6 … 9.
 public static class PageWindow
 {
-    /// <summary>The most pages drawn without a gap.</summary>
     public const int AllShownUpTo = 7;
 
-    /// <summary>
-    /// The page numbers to draw, in order, with null standing for a gap.
-    /// </summary>
-    /// <param name="current">The page on screen, one-based. Clamped into range.</param>
-    /// <param name="pageCount">How many pages there are. Zero or less draws nothing.</param>
     public static IReadOnlyList<int?> For(int current, int pageCount)
     {
         if (pageCount <= 0)
@@ -67,7 +54,6 @@ public static class PageWindow
         return pages;
     }
 
-    /// <summary>How many pages <paramref name="total"/> rows fill at <paramref name="pageSize"/> a page.</summary>
     public static int Count(int total, int pageSize) =>
         total <= 0 || pageSize <= 0 ? 0 : (total + pageSize - 1) / pageSize;
 }
