@@ -5,23 +5,8 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Clients;
 
-/// <summary>
-/// The client-edit rules, held over the <em>merged</em> client account rather than over the payload.
-/// <para>
-/// The difference matters. A payload carrying only <c>{"firstName": "Олена"}</c> mentions no phone
-/// number, and a validator reading the payload would either wave that through or refuse a perfectly
-/// valid edit for a field the caller never touched. Validating the merged state asks the only
-/// question worth asking: is the row still legal once this change lands?
-/// </para>
-/// <para>
-/// The limits and the E.164 pattern come from <see cref="RegisterClientCommandValidator"/> rather
-/// than being restated: one phone rule for the whole system, so a number a client could register
-/// with is a number an administrator can also type.
-/// </para>
-/// </summary>
 public sealed class ClientAccountStateValidator : AbstractValidator<ClientAccountState>
 {
-    /// <summary>Declares the rules.</summary>
     public ClientAccountStateValidator()
     {
         RuleFor(state => state.FirstName)
@@ -41,19 +26,12 @@ public sealed class ClientAccountStateValidator : AbstractValidator<ClientAccoun
             .Matches(RegisterClientCommandValidator.PhoneNumberPattern)
                 .WithMessage(nameof(ErrorCode.AUTH_PHONE_NUMBER_INVALID));
 
-        // The email address: the same three checks, and the same code, as every other address in the system.
-        // Whether it is *free* is asked once, in EmailChange, because that is a question about the
-        // whole roster rather than about this row.
         RuleFor(state => state.Email)
             .NotEmpty().WithMessage(nameof(ErrorCode.AUTH_EMAIL_INVALID))
             .MaximumLength(RegisterClientCommandValidator.EmailMaximumLength)
                 .WithMessage(nameof(ErrorCode.AUTH_EMAIL_INVALID))
             .EmailAddress().WithMessage(nameof(ErrorCode.AUTH_EMAIL_INVALID));
 
-        // Null is the unchanged case and has no rules to break. Everything else is a password the
-        // caller is actually setting, so it is bounded here and judged for strength by Identity's
-        // own policy - the same policy, reported with the same code, as at registration. The bound
-        // is not that policy and does not borrow its sentence.
         RuleFor(state => state.Password)
             .NotEmpty().WithMessage(nameof(ErrorCode.AUTH_PASSWORD_TOO_WEAK))
             .MaximumLength(RegisterClientCommandValidator.PasswordMaximumLength)

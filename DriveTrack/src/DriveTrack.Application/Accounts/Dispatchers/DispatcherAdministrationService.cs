@@ -8,10 +8,6 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Dispatchers;
 
-/// <summary>
-/// The fixed operation pipeline over dispatcher accounts: open the scope → load → guard → validate → act →
-/// commit → map.
-/// </summary>
 public sealed class DispatcherAdministrationService(
     IUnitOfWorkFactory unitOfWorkFactory,
     IAccessGuard accessGuard,
@@ -19,7 +15,6 @@ public sealed class DispatcherAdministrationService(
     IValidator<DispatcherAccountState> stateValidator,
     IValidator<ListDispatchersQuery> listValidator) : IDispatcherAdministrationService
 {
-    /// <inheritdoc />
     public async Task<DispatcherAccount> CreateAsync(
         CreateDispatcherCommand command,
         CancellationToken cancellationToken)
@@ -28,13 +23,9 @@ public sealed class DispatcherAdministrationService(
 
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // Nothing to load: the account does not exist yet, so the guard is the first step.
         accessGuard.RequireRole(UserRole.Admin);
 
-        // Trimmed before it is validated, not after: the validator has to judge the value that will
-        // actually be stored, or a name of exactly the maximum length with a trailing space is
-        // refused for being one character too long when the string that would reach the column fits.
-        // The password is deliberately untrimmed - leading and trailing space is part of a password.
+        // Trim before validating so the validator judges the stored value. Passwords are never trimmed.
         var trimmed = command with
         {
             FirstName = command.FirstName?.Trim(),
@@ -46,9 +37,7 @@ public sealed class DispatcherAdministrationService(
 
         var email = trimmed.Email!;
 
-        // The friendly answer. The race backstop is user_name_index, unique on the normalized user
-        // name - which is the email, since UserName = Email - and it is also a 409, so two admins
-        // creating the same address at once get the same status.
+        // Friendly pre-check; the unique user_name_index (UserName = Email) is the race backstop, also a 409.
         if (await unitOfWork.Users.EmailExistsAsync(email, cancellationToken))
         {
             throw new ConflictException(
@@ -62,14 +51,11 @@ public sealed class DispatcherAdministrationService(
             UserRole.Dispatcher,
             cancellationToken);
 
-        // No subtype row. A dispatcher is a user with a role and nothing else, so there is no
-        // dispatcher table.
         await unitOfWork.CommitAsync(cancellationToken);
 
         return Map(account);
     }
 
-    /// <inheritdoc />
     public async Task<Paged<DispatcherAccount>> ListAsync(
         ListDispatchersQuery query,
         CancellationToken cancellationToken)
@@ -90,7 +76,6 @@ public sealed class DispatcherAdministrationService(
         return accounts.Map(Map);
     }
 
-    /// <inheritdoc />
     public async Task<DispatcherAccount> GetAsync(UserId userId, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
@@ -104,7 +89,6 @@ public sealed class DispatcherAdministrationService(
         return Map(account!);
     }
 
-    /// <inheritdoc />
     public async Task<DispatcherAccount> UpdateAsync(
         UserId userId,
         UpdateDispatcherCommand command,
@@ -120,10 +104,7 @@ public sealed class DispatcherAdministrationService(
 
         RequireDispatcher(account, userId);
 
-        // Absent means unchanged. A blank password box on the edit form is the absent case,
-        // not an empty string anybody has to remember to filter out.
-        //
-        // Trimmed as it is merged, so the validator judges the value that will actually be stored.
+        // Trimmed as merged so the validator judges the stored value.
         var merged = new DispatcherAccountState(
             command.FirstName.Or(account!.FirstName)?.Trim(),
             command.LastName.Or(account.LastName)?.Trim(),
@@ -146,7 +127,6 @@ public sealed class DispatcherAdministrationService(
         return new DispatcherAccount(account.Id, firstName, lastName, account.Email);
     }
 
-    /// <inheritdoc />
     public async Task DeleteAsync(UserId userId, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
@@ -165,11 +145,7 @@ public sealed class DispatcherAdministrationService(
     private static DispatcherAccount Map(UserAccount account) =>
         new(account.Id, account.FirstName, account.LastName, account.Email);
 
-    /// <summary>
-    /// Refuses anything that is not a dispatcher as absent. An admin's id and a driver's id answer
-    /// exactly what a nonexistent id answers, so this surface neither edits the wrong account nor
-    /// discloses which ids are taken.
-    /// </summary>
+    // Any non-dispatcher id answers as absent, so this surface never discloses which ids exist.
     private static void RequireDispatcher(UserAccount? account, UserId userId)
     {
         if (account is null || account.Role != UserRole.Dispatcher)

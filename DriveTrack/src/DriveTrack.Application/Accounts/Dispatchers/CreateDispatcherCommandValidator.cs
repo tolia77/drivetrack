@@ -5,17 +5,8 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Dispatchers;
 
-/// <summary>
-/// The rules for opening a dispatcher account. Not a merge: there is nothing stored yet, so
-/// every field is required and the command is what gets validated.
-/// <para>
-/// There is no phone number. A dispatcher account is name, email and password, and a dispatcher has
-/// no subtype row for a phone number to live in.
-/// </para>
-/// </summary>
 public sealed class CreateDispatcherCommandValidator : AbstractValidator<CreateDispatcherCommand>
 {
-    /// <summary>Declares the rules.</summary>
     public CreateDispatcherCommandValidator()
     {
         RuleFor(command => command.FirstName)

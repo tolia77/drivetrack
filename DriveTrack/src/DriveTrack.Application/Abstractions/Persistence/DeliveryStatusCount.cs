@@ -5,5 +5,4 @@ using DriveTrack.Domain.Deliveries;
 
 namespace DriveTrack.Application.Abstractions.Persistence;
 
-/// <summary>One status and how many deliveries currently hold it.</summary>
 public sealed record DeliveryStatusCount(DeliveryStatus Status, int Count);

@@ -4,43 +4,15 @@ using DriveTrack.Domain.Drivers;
 
 namespace DriveTrack.Application.Drivers;
 
-/// <summary>
-/// What a dispatcher sends to change a driver.
-/// <para>
-/// Every field is <see cref="Optional{T}"/>, and <see cref="VehicleId"/> is the reason the
-/// wrapper exists. Absent leaves the assignment alone; present-and-null clears it. The original
-/// system could express only the first, so an assigned vehicle could never be released and was
-/// therefore permanently undeletable.
-/// </para>
-/// <para>
-/// A dispatcher may change three things: the driver's name, their licence number and
-/// their vehicle. The name lives on the account rather than on the driver row, which is why
-/// <see cref="MergedOnto"/> takes both — the merge has to read each field from whichever row holds
-/// it. The address, the password and the role are deliberately absent: those stay the account
-/// capability's, and the single-owner rule keeps this capability's reach into Identity to the three
-/// calls create, rename and delete actually need.
-/// </para>
-/// </summary>
-/// <param name="FirstName">Given name, held on the account.</param>
-/// <param name="LastName">Family name, held on the account.</param>
-/// <param name="LicenseNumber">The driving licence number.</param>
-/// <param name="VehicleId">The vehicle to hold. Absent leaves it alone, null releases it.</param>
+// VehicleId: absent leaves the assignment alone, present-and-null releases it.
 public sealed record UpdateDriverCommand(
     Optional<string> FirstName,
     Optional<string> LastName,
     Optional<string> LicenseNumber,
     Optional<int?> VehicleId)
 {
-    /// <summary>
-    /// The command with every absent field filled in from the rows it will be applied to: the state
-    /// the driver will hold afterwards.
-    /// <para>
-    /// Distinguishing absent from null makes this the thing the validator reads. Validating the payload instead would refuse
-    /// an update that only releases a vehicle, because it carries no licence number and no name.
-    /// </para>
-    /// </summary>
-    /// <param name="driver">The stored driver row, which holds the licence number and the assignment.</param>
-    /// <param name="account">The stored account, which holds the name.</param>
+    // The validator judges this merged state, so an update that only releases a vehicle is not refused
+    // for the fields it omits.
     internal UpdateDriverCommand MergedOnto(Driver driver, UserAccount account)
     {
         ArgumentNullException.ThrowIfNull(driver);

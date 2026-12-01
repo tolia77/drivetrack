@@ -5,10 +5,8 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Dispatchers;
 
-/// <inheritdoc cref="ClientAccountStateValidator" />
 public sealed class DispatcherAccountStateValidator : AbstractValidator<DispatcherAccountState>
 {
-    /// <summary>Declares the rules.</summary>
     public DispatcherAccountStateValidator()
     {
         RuleFor(state => state.FirstName)

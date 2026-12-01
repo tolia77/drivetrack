@@ -5,13 +5,10 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Clients;
 
-/// <summary>Paging "validated rather than passed through unchecked", over the client roster.</summary>
 public sealed class ListClientsQueryValidator : AbstractValidator<ListClientsQuery>
 {
-    /// <summary>The largest page a caller may ask for, which is also the REST default page size.</summary>
     public const int MaximumLimit = 100;
 
-    /// <summary>Declares the rules.</summary>
     public ListClientsQueryValidator()
     {
         RuleFor(query => query.Offset)

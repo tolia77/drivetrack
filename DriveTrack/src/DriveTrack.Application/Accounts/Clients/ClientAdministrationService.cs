@@ -11,17 +11,12 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Accounts.Clients;
 
-/// <summary>
-/// The fixed operation pipeline over the client roster: open the scope → load → guard → validate → act → commit
-/// → map.
-/// </summary>
 public sealed class ClientAdministrationService(
     IUnitOfWorkFactory unitOfWorkFactory,
     IAccessGuard accessGuard,
     IValidator<ClientAccountState> stateValidator,
     IValidator<ListClientsQuery> listValidator) : IClientAdministrationService
 {
-    /// <inheritdoc />
     public async Task<Paged<ClientAccount>> ListAsync(
         ListClientsQuery query,
         CancellationToken cancellationToken)
@@ -34,8 +29,6 @@ public sealed class ClientAdministrationService(
 
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // One read for the page: the name and address are on the user row and the phone number on
-        // the client row, and the sort may be about either, so the two are joined in SQL.
         var page = await unitOfWork.Clients.ListPageAsync(
             query,
             ListSort.Parse<ClientSort>(query.Sort),
@@ -50,42 +43,32 @@ public sealed class ClientAdministrationService(
             row.Client.PhoneNumber));
     }
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<ClientAccount>> ListAllAsync(CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // Nothing to load before the decision here: the operation is about the whole roster rather
-        // than about one row, so there is no row a future rule could be about.
         accessGuard.RequireRole(UserRole.Dispatcher);
 
         var accounts = await unitOfWork.Users.ListByRoleAsync(UserRole.Client, cancellationToken);
         var clients = await unitOfWork.Clients.ListAsync(cancellationToken);
 
-        // Two materialized reads joined here rather than one repository method returning a shape
-        // of its own: the phone number lives on the client row and the name on the user row, and
-        // each repository answers about its own table.
         var byUser = clients.ToDictionary(client => client.UserId);
 
         return
         [
             .. accounts
-                // A client account whose row is missing is a broken invariant rather than a row to
-                // render half of. It is skipped here and reported, loudly, by GetAsync.
+                // A client without its client row is a broken invariant; GetAsync reports it.
                 .Where(account => byUser.ContainsKey(account.Id))
                 .Select(account => Map(account, byUser[account.Id])),
         ];
     }
 
-    /// <inheritdoc />
     public async Task<ClientAccount> GetAsync(UserId userId, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
         var account = await unitOfWork.Users.GetByIdAsync(userId, cancellationToken);
 
-        // The row is read before the decision, and nothing about it is disclosed unless the
-        // guard passes.
         accessGuard.RequireRole(UserRole.Dispatcher);
 
         var client = await LoadClientAsync(unitOfWork, account, userId, cancellationToken);
@@ -93,7 +76,6 @@ public sealed class ClientAdministrationService(
         return Map(account!, client);
     }
 
-    /// <inheritdoc />
     public async Task<ClientAccount> UpdateAsync(
         UserId userId,
         UpdateClientCommand command,
@@ -109,20 +91,13 @@ public sealed class ClientAdministrationService(
 
         var client = await LoadClientAsync(unitOfWork, account, userId, cancellationToken);
 
-        // The payload is merged onto what is stored, and the *merged* record is what the
-        // validator judges - so `{"firstName": "Олена"}` is not a phone number the caller failed to
-        // send, it is a phone number they left alone.
-        //
-        // Trimmed as it is merged, not afterwards: the validator has to see the value that will
-        // actually be stored, or a name of exactly the maximum length with a trailing space is
-        // refused for being one character too long when the string that would reach the column
-        // fits. The password is not trimmed - leading and trailing space is part of a password.
+        // Validate the merged row, trimmed before validation so the validator sees what will be stored.
+        // Passwords are not trimmed: surrounding spaces are part of a password.
         var merged = new ClientAccountState(
             Trim(command.FirstName.Or(account!.FirstName)),
             Trim(command.LastName.Or(account.LastName)),
             Trim(command.PhoneNumber.Or(client.PhoneNumber)),
 
-            // No current plaintext exists to merge against: absent stays null and means "unchanged".
             command.Password.HasValue ? command.Password.Value : null,
 
             Trim(command.Email.Or(account.Email)));
@@ -141,14 +116,9 @@ public sealed class ClientAdministrationService(
             await unitOfWork.Users.SetPasswordAsync(userId, merged.Password, cancellationToken);
         }
 
-        // The administrator's email change, through the same helper the self-service path uses - so the
-        // two cannot disagree about whether re-casing an address is a conflict. Last of the four
-        // writes, because SetPasswordAsync above is the operation's one Identity update-path call
-        // and this one is a plain assignment on the same tracked row.
+        // Last of the writes: SetPasswordAsync above is the one Identity update call on this tracked row.
         var email = await EmailChange.ApplyAsync(unitOfWork, account, merged.Email!, cancellationToken);
 
-        // The renamed user, the edited client row, the new password hash and the new address
-        // reach the database here or nowhere. A taken address leaves the name unwritten too.
         await unitOfWork.CommitAsync(cancellationToken);
 
         return new ClientAccount(
@@ -160,7 +130,6 @@ public sealed class ClientAdministrationService(
             client.PhoneNumber);
     }
 
-    /// <inheritdoc />
     public async Task DeleteAsync(UserId userId, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
@@ -171,19 +140,12 @@ public sealed class ClientAdministrationService(
 
         RequireClient(account, userId);
 
-        // The user, not the client row. Removing only the client row would leave a sign-in-able
-        // account holding role Client with no subtype row - a state the mapper reports as a client
-        // with a null ClientId. fk_clients_asp_net_users_user_id ON DELETE CASCADE takes the client
-        // row, and PostgreSQL applies the client's own cascades transitively from there.
+        // Delete the user, not the client row; the FK cascade removes the client row and its dependents.
         await unitOfWork.Users.DeleteAsync(userId, cancellationToken);
 
         await unitOfWork.CommitAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// Trims a merged field, leaving null alone so present-null still reaches the validator as the
-    /// empty answer it is rather than as an empty string.
-    /// </summary>
     private static string? Trim(string? value) => value?.Trim();
 
     private static ClientAccount Map(UserAccount account, Client client) =>
@@ -195,10 +157,6 @@ public sealed class ClientAdministrationService(
             account.Email,
             client.PhoneNumber);
 
-    /// <summary>
-    /// Refuses anything that is not a client as absent, so this surface can never edit or delete an
-    /// admin, a dispatcher or a driver by guessing an id.
-    /// </summary>
     private static void RequireClient(UserAccount? account, UserId userId)
     {
         if (account is null || account.Role != UserRole.Client)
@@ -223,9 +181,6 @@ public sealed class ClientAdministrationService(
 
         if (client is null)
         {
-            // The client row is part of what a client account *is*, so its absence is a
-            // broken invariant rather than a caller error. It leaves as the 500 envelope rather
-            // than being smoothed over into a plausible-looking row.
             throw new InvalidOperationException(
                 "User " + userId.Value.ToString(CultureInfo.InvariantCulture)
                     + " holds role Client with no client row. Exactly one is required.");

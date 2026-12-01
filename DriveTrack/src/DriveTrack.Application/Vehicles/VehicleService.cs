@@ -11,19 +11,8 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Vehicles;
 
-/// <summary>
-/// The fixed operation pipeline over the fleet: load resource → guard → validate → act → commit → map.
-/// <para>
-/// Every method calls <see cref="IAccessGuard"/> through the interface, inline in its own
-/// body. Folding the call into a private helper would read better and would not count — the
-/// coverage gate walks each public method's IL and does not follow a call it makes.
-/// </para>
-/// <para>
-/// "Dispatcher or admin" is written <c>RequireRole(UserRole.Dispatcher)</c> throughout: the admin override
-/// makes admin satisfy every check by rule inside the guard, so naming it here would be a second place
-/// the override lived.
-/// </para>
-/// </summary>
+// Each public method calls the guard inline: the coverage gate reads each method's IL and does not follow helpers.
+// RequireRole(Dispatcher) also admits admins; the guard applies the admin override.
 public sealed class VehicleService(
     IUnitOfWorkFactory unitOfWorkFactory,
     IAccessGuard accessGuard,
@@ -31,7 +20,6 @@ public sealed class VehicleService(
     IValidator<CreateVehicleCommand> createValidator,
     IValidator<UpdateVehicleCommand> updateValidator) : IVehicleService
 {
-    /// <inheritdoc />
     public async Task<Paged<VehicleSummary>> ListAsync(
         ListVehiclesQuery query,
         CancellationToken cancellationToken)
@@ -40,7 +28,6 @@ public sealed class VehicleService(
 
         accessGuard.RequireRole(UserRole.Dispatcher);
 
-        // Refused before any query is built, which is the half the original was missing.
         await listValidator.EnsureValidAsync(query, cancellationToken);
 
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
@@ -50,12 +37,9 @@ public sealed class VehicleService(
             ListSort.Parse<VehicleSort>(query.Sort),
             cancellationToken);
 
-        // Nothing was written, so the scope is disposed without a commit and the empty transaction
-        // rolls back. That is the ordinary read path, not an omission.
         return vehicles.Map(Summary);
     }
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<VehicleSummary>> ListAllAsync(CancellationToken cancellationToken)
     {
         accessGuard.RequireRole(UserRole.Dispatcher);
@@ -67,7 +51,6 @@ public sealed class VehicleService(
         return [.. vehicles.Select(Summary)];
     }
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<VehicleSummary>> ListUnassignedAsync(CancellationToken cancellationToken)
     {
         accessGuard.RequireRole(UserRole.Dispatcher);
@@ -79,13 +62,10 @@ public sealed class VehicleService(
         return [.. vehicles.Select(Summary)];
     }
 
-    /// <inheritdoc />
     public async Task<VehicleSummary> GetAsync(int id, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // Load, then guard. The row is read before the decision so a future rule can be about
-        // the row; nothing about it is disclosed unless the guard passes.
         var vehicle = await unitOfWork.Vehicles.GetByIdAsync(id, cancellationToken);
 
         accessGuard.RequireRole(UserRole.Dispatcher);
@@ -93,14 +73,12 @@ public sealed class VehicleService(
         return Summary(vehicle ?? throw NotFoundException.For("vehicle", id));
     }
 
-    /// <inheritdoc />
     public async Task<VehicleSummary> CreateAsync(
         CreateVehicleCommand command,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        // A create loads nothing, so the guard is the first step rather than the second.
         accessGuard.RequireRole(UserRole.Dispatcher);
 
         await createValidator.EnsureValidAsync(command, cancellationToken);
@@ -127,7 +105,6 @@ public sealed class VehicleService(
         return Summary(vehicle);
     }
 
-    /// <inheritdoc />
     public async Task<VehicleSummary> UpdateAsync(
         int id,
         UpdateVehicleCommand command,
@@ -146,8 +123,6 @@ public sealed class VehicleService(
             throw NotFoundException.For("vehicle", id);
         }
 
-        // The validator reads the state the row will hold, not the payload. An update that
-        // mentions only the capacity must not be refused for a model it never sent.
         var merged = command.MergedOnto(vehicle);
 
         await updateValidator.EnsureValidAsync(merged, cancellationToken);
@@ -156,13 +131,7 @@ public sealed class VehicleService(
 
         await RefuseDuplicatePlateAsync(unitOfWork, plate, keeping: vehicle.Id, cancellationToken);
 
-        // The capacity rule's third mover, and the one that is easiest to miss: the invariant is usually
-        // broken by changing the delivery or by handing the driver another vehicle, but lowering
-        // the capacity of the vehicle they already hold reaches the same forbidden state without
-        // either row being touched. The rule is the Deliveries capability's, so this asks
-        // rather than restates it, and it runs inside this scope so a refusal rolls the whole edit
-        // back. Only when the figure actually changed: re-submitting an unchanged form is the
-        // ordinary case, and a query per save would be a cost for nothing.
+        // Lowering the held vehicle's capacity can break the capacity rule too; check only when it changed.
         if (merged.CapacityKg.Value != vehicle.CapacityKg
             && await unitOfWork.Vehicles.FindHolderAsync(vehicle.Id, cancellationToken) is { } holder)
         {
@@ -178,8 +147,6 @@ public sealed class VehicleService(
         vehicle.CapacityKg = merged.CapacityKg.Value;
         vehicle.Mileage = merged.Mileage.Value;
 
-        // The merged value, so an absent date leaves the row's own and a present null clears it -
-        // the one field on a vehicle where "no value" is a state a dispatcher can choose.
         vehicle.NextMaintenanceDate = merged.NextMaintenanceDate.Value;
 
         await unitOfWork.CommitAsync(cancellationToken);
@@ -187,7 +154,6 @@ public sealed class VehicleService(
         return Summary(vehicle);
     }
 
-    /// <inheritdoc />
     public async Task DeleteAsync(int id, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
@@ -201,9 +167,7 @@ public sealed class VehicleService(
             throw NotFoundException.For("vehicle", id);
         }
 
-        // The schema's SetNull would happily strand a driver holding nothing, which is the
-        // silent data loss this refusal exists to prevent - and, unlike the original, the caller now
-        // has a way out: clearing the assignment makes the vehicle deletable.
+        // Refuse rather than let the schema's SetNull silently strand the holding driver.
         var holder = await unitOfWork.Vehicles.FindHolderAsync(vehicle.Id, cancellationToken);
 
         if (holder is { } driverId)
@@ -221,32 +185,10 @@ public sealed class VehicleService(
         await unitOfWork.CommitAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// A licence plate as it is stored: trimmed, and upper-cased because a plate is a
-    /// case-insensitive identifier — <c>AA1234BB</c> and <c>aa1234bb</c> are one vehicle.
-    /// <para>
-    /// Normalizing on write is what lets the case-sensitive unique index the schema already
-    /// declares carry that rule, with no migration and no functional index. Storing the plate as
-    /// typed and comparing case-insensitively instead would leave the index enforcing something
-    /// narrower than the check promises: two concurrent creates differing only in case would both
-    /// pass the check and both commit, and plate uniqueness would be broken by exactly the race the index is
-    /// there to lose gracefully.
-    /// </para>
-    /// </summary>
+    // Upper-cased on write so the case-sensitive unique index enforces case-insensitive uniqueness.
     private static string NormalizePlate(string licensePlate) =>
         licensePlate.Trim().ToUpperInvariant();
 
-    /// <summary>
-    /// The duplicate plate's friendly answer, asked against the normalized plate. The unique index on the column
-    /// is the race backstop and surfaces as <c>PERSISTENCE_UNIQUE_VIOLATION</c>, which is also a
-    /// 409 — so two dispatchers registering the same plate at the same instant get the same status
-    /// either way, and because both go through <see cref="NormalizePlate"/> the index sees
-    /// the same equality this check does.
-    /// </summary>
-    /// <param name="keeping">
-    /// The vehicle the plate is allowed to belong to already, so an edit that leaves the plate
-    /// alone is not a conflict with itself.
-    /// </param>
     private static async Task RefuseDuplicatePlateAsync(
         IUnitOfWork unitOfWork,
         string licensePlate,

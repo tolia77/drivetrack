@@ -12,25 +12,7 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Chat;
 
-/// <summary>
-/// The fixed operation pipeline over a driver's conversation: open the scope → load → guard → not found →
-/// validate → act → commit → map.
-/// <para>
-/// The guard call is written out in each of the three public bodies rather than factored into a
-/// helper. That is not repetition for its own sake: <c>GuardCoverageTests</c> reads the compiled IL
-/// of each method's own async state machine, so a decision taken one call deeper is a decision the
-/// build cannot see.
-/// </para>
-/// <para>
-/// <b>What chat reads that it does not own.</b> The roster goes through the owning
-/// capability, <see cref="IDriverService.ListAllAsync"/>, exactly as the single-owner rule asks. Two reads cannot, and
-/// both are identity lookups: whether a conversation exists for a driver opening <em>their own</em>
-/// (<c>IDriverService.GetAsync</c> is dispatcher-guarded and would refuse them), and a display name
-/// per sender (no service exposes another user's name). Both follow
-/// <c>ProofOfDeliveryService</c>'s existing precedent of reading <c>unitOfWork.Users</c> for a name.
-/// Chat writes neither entity.
-/// </para>
-/// </summary>
+// Each public method calls the guard in its own body: GuardCoverageTests reads each method's IL.
 public sealed class ChatService(
     IUnitOfWorkFactory unitOfWorkFactory,
     IAccessGuard accessGuard,
@@ -39,60 +21,39 @@ public sealed class ChatService(
     IValidator<SendMessageCommand> messageValidator,
     TimeProvider timeProvider) : IChatService
 {
-    /// <summary>Ukrainian alphabetical order for driver names (Є after Е, І after И).</summary>
     private static readonly StringComparer UkrainianOrder =
         StringComparer.Create(CultureInfo.GetCultureInfo("uk-UA"), ignoreCase: false);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<ChatThreadSummary>> ListThreadsAsync(CancellationToken cancellationToken)
     {
-        // Nothing to load before the decision: the operation is about the roster rather than about
-        // one conversation, which is exactly what the null argument says. Asked here rather than
-        // left to the driver capability's own RequireRole(Dispatcher), because that one reads as
-        // "a dispatcher or an admin" and chat is where that is deliberately wrong.
+        // Not delegated to the driver service's dispatcher check, which also admits admins; chat must not.
         accessGuard.RequireChatParticipant(null);
 
-        // Another capability's rows are read through its service, never through its
-        // repository. The driver capability decides what a driver summary is and what a dispatcher
-        // may see of one; chat only keys a conversation on it.
         var roster = await drivers.ListAllAsync(cancellationToken);
 
         return
         [
             .. roster
-                // Everything the row carries comes out of the summary the driver capability already
-                // returned. The vehicle, its plate and the duty flag were being read and dropped on
-                // the floor; the roster shows them, which costs no query and no round trip and is
-                // what lets a dispatcher tell two drivers of the same name apart.
                 .Select(driver => new ChatThreadSummary(
                     driver.Id,
                     PersonNames.Display(driver.FirstName, driver.LastName),
                     driver.VehicleModel,
                     driver.VehicleLicensePlate,
                     driver.OnDuty))
-                // The roster names drivers by person, so it is ordered by person. The driver
-                // capability orders its own list by row id, which is the order they were taken on -
-                // useful for a fleet roster and meaningless in a list somebody scans for a name.
-                // Ukrainian collation rather than ordinal: code-point order puts Є, І and Ї before
-                // А and Ґ after я. A fixed culture keeps the order the same on every machine.
-                //
-                // The row id breaks a tie, for the reason the thread read's does: two drivers can
-                // share a display name, and without it their order is whatever the database
-                // happened to return - so the roster would reshuffle between calls.
+                // Ukrainian collation (ordinal puts Є, І, Ї before А); fixed culture for a stable
+                // order, with the row id as tie-break so equal names don't reshuffle.
                 .OrderBy(summary => summary.DriverName, UkrainianOrder)
                 .ThenBy(summary => summary.DriverId.Value),
         ];
     }
 
-    /// <inheritdoc />
     public async Task<ChatThread> GetThreadAsync(DriverId driverId, CancellationToken cancellationToken)
     {
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
         var driver = await unitOfWork.Drivers.GetByIdAsync(driverId, cancellationToken);
 
-        // The row is read before the decision, and nothing about it is disclosed unless the
-        // guard passes - not even whether it exists, which is why the 404 below comes second.
+        // Guard before the 404 so nothing, not even existence, is disclosed to a non-participant.
         accessGuard.RequireChatParticipant(driverId);
 
         RequireThread(driver, driverId);
@@ -107,7 +68,6 @@ public sealed class ChatService(
             [.. messages.Select(message => Map(message, senders))]);
     }
 
-    /// <inheritdoc />
     public async Task<ChatMessage> SendAsync(SendMessageCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -120,14 +80,12 @@ public sealed class ChatService(
 
         RequireThread(driver, command.DriverId);
 
-        // Trimmed as it is validated, not afterwards: the validator has to judge the string that
-        // will actually be stored, or a full-length message with a trailing newline is refused.
+        // Trimmed before validation so the validator judges the stored string.
         var trimmed = new SendMessageCommand(command.DriverId, command.Text?.Trim());
 
         await messageValidator.EnsureValidAsync(trimmed, cancellationToken);
 
-        // The caller is the sender. Never a parameter: a sender the caller could name is a sender
-        // the caller could forge, and the guard above has already established who they are.
+        // Never a parameter: a sender the caller could name is one they could forge.
         var senderUserId = currentUser.UserId;
 
         var message = new Message
@@ -135,25 +93,17 @@ public sealed class ChatService(
             DriverId = command.DriverId,
             SenderUserId = senderUserId,
             Text = trimmed.Text!,
-
-            // The injected clock, never the ambient one. The whole conversation's order
-            // depends on this value, so it has to be a value a test can fix.
             SentAt = timeProvider.GetUtcNow(),
         };
 
         unitOfWork.Messages.Add(message);
 
-        // Read before the commit, not after. Nothing about the sender's name depends on the write,
-        // and a read that failed once the row was already stored would leave this method throwing
-        // at a caller whose message is in the table - so the sender is told it failed and nobody is
-        // ever broadcast the line that exists.
+        // Read before the commit: a failure after the row is stored would tell the sender it failed
+        // while the message exists.
         var sender = await unitOfWork.Users.GetByIdAsync(senderUserId, cancellationToken);
 
         await unitOfWork.CommitAsync(cancellationToken);
 
-        // Mapped from the entity after the commit, so the id and the instant on the returned line
-        // are the ones the row actually holds - which is what makes broadcasting it instead of the
-        // typed text an honest echo rather than an optimistic one.
         return new ChatMessage(
             message.Id,
             senderUserId.Value,
@@ -162,10 +112,6 @@ public sealed class ChatService(
             message.Text);
     }
 
-    /// <summary>
-    /// Refuses a conversation whose driver row is absent. A conversation is keyed on the driver, so
-    /// a driver that does not exist is a conversation that does not exist — not an empty one.
-    /// </summary>
     private static void RequireThread(Driver? driver, DriverId driverId)
     {
         if (driver is null)
@@ -176,17 +122,6 @@ public sealed class ChatService(
         }
     }
 
-    /// <summary>
-    /// The display name of every account that wrote a line in this conversation.
-    /// <para>
-    /// Resolved in one read for every distinct sender rather than once per line or once per sender:
-    /// a conversation of two hundred messages between two people is one lookup, not two hundred.
-    /// </para>
-    /// <para>
-    /// A sender whose account has since been deleted is absent from that read, and is named by the
-    /// empty string.
-    /// </para>
-    /// </summary>
     private static async Task<Dictionary<UserId, string>> SenderNamesAsync(
         IUnitOfWork unitOfWork,
         IReadOnlyList<Message> messages,
@@ -208,10 +143,6 @@ public sealed class ChatService(
         return names;
     }
 
-    /// <summary>
-    /// The driver's display name for the conversation header. Chat reads driver and user identity
-    /// and owns neither, so the name comes from the account rather than from a copy of it.
-    /// </summary>
     private static async Task<string> DriverNameAsync(
         IUnitOfWork unitOfWork,
         Driver driver,
@@ -226,9 +157,6 @@ public sealed class ChatService(
         new(
             message.Id,
             message.SenderUserId?.Value,
-
-            // Empty for a deleted account, and empty is what the screen renders the unattributed
-            // label for: the label is a sentence and sentences live in the resource catalogue.
             message.SenderUserId is { } sender && senders.TryGetValue(sender, out var name)
                 ? name
                 : string.Empty,
