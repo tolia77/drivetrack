@@ -9,15 +9,6 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Tests.Deliveries;
 
-/// <summary>
-/// The delivery edge cases that a validator decides, plus the absent-versus-null merge.
-/// <para>
-/// Asserted here rather than over HTTP because these are rules about a value, and a suite that
-/// needed Docker to find out that a weight of zero is refused would be a suite nobody runs while
-/// they are writing the rule. The endpoint suite asserts that the refusal reaches the wire with the
-/// right status and field name; this asserts that it is a refusal at all.
-/// </para>
-/// </summary>
 public class DeliveryValidationTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
@@ -26,16 +17,9 @@ public class DeliveryValidationTests
 
     private static readonly LocationInput Lviv = new(49.8397, 24.0297);
 
-    // =====================================================================================
-    // Creating
-    // =====================================================================================
-
     [Fact]
     public void The_minimum_delivery_is_valid()
     {
-        // The ordinary case: two points, a description and a weight. No driver, no client, no
-        // notes and no window - every one of those is optional, and a validator that
-        // quietly required one would make the ordinary case impossible.
         Assert.Empty(Failures(Create()));
     }
 
@@ -44,9 +28,6 @@ public class DeliveryValidationTests
     [InlineData(-1)]
     public void A_weight_that_is_not_positive_is_refused_naming_the_field(decimal weight)
     {
-        // The check constraint refuses this too, and with no field list at all - SQLSTATE
-        // 23514 carries a constraint name, not a property - so the validator is what turns it into
-        // something a form can attach to an input.
         Assert.Contains(
             nameof(CreateDeliveryCommand.PackageWeightKg),
             Failures(Create(weight: weight)));
@@ -55,7 +36,7 @@ public class DeliveryValidationTests
     [Fact]
     public void A_weight_wider_than_the_column_is_refused_before_the_commit()
     {
-        // numeric(10, 3) overflows rather than truncates, and an overflow at the commit is a 500.
+        // numeric(10, 3) overflows rather than truncates, and an overflow at commit is a 500.
         Assert.Contains(
             nameof(CreateDeliveryCommand.PackageWeightKg),
             Failures(Create(weight: 10_000_000m)));
@@ -93,7 +74,6 @@ public class DeliveryValidationTests
     [Fact]
     public void An_inverted_window_is_refused()
     {
-        // Exactly what ck_deliveries_delivery_window says.
         Assert.Contains(
             nameof(CreateDeliveryCommand.WindowLatestAt),
             Failures(Create(earliest: Noon.AddHours(2), latest: Noon)));
@@ -102,9 +82,7 @@ public class DeliveryValidationTests
     [Fact]
     public void A_window_whose_bounds_are_equal_is_refused()
     {
-        // The boundary the constraint draws is strict inequality, and a window of zero length is a
-        // window nothing can be delivered inside. Asserted separately because a `<=` here would
-        // pass every other case in this file.
+        // Strict inequality: a `<=` here would pass every other case.
         Assert.Contains(
             nameof(CreateDeliveryCommand.WindowLatestAt),
             Failures(Create(earliest: Noon, latest: Noon)));
@@ -116,8 +94,6 @@ public class DeliveryValidationTests
     [InlineData(false, false)]
     public void Either_bound_may_stand_alone_and_both_may_be_absent(bool earliest, bool latest)
     {
-        // The other half of the window rule, and the half a "both must be present" rule would
-        // break: a dispatcher who knows only the deadline must be able to record only the deadline.
         Assert.Empty(Failures(Create(
             earliest: earliest ? Noon : null,
             latest: latest ? Noon.AddHours(2) : null)));
@@ -136,9 +112,7 @@ public class DeliveryValidationTests
     [InlineData(double.NaN)]
     public void A_pickup_latitude_outside_the_map_is_refused_naming_the_location(double? latitude)
     {
-        // Refused here rather than by MapLocation's constructor, and that is the point: a throwing
-        // constructor during model binding lands in the suppressed model state and answers 500,
-        // where the contract promises a 422 naming the field. NaN is in the list because it fails
+        // Not thrown from MapLocation's constructor, which would become a 500 during binding. NaN fails
         // every comparison, so a range written as two negations would let it through.
         var failures = Failures(Create(pickup: new LocationInput(latitude, 30.5234)));
 
@@ -162,10 +136,7 @@ public class DeliveryValidationTests
     [Fact]
     public void A_missing_location_is_refused_once_by_name()
     {
-        // Reported by the presence rule and not a second time by the range rules: a child validator
-        // is skipped for a null property, which is why the range predicates read a present value.
-        // Written out rather than through the helper, because "no pickup at all" is precisely the
-        // case a defaulted parameter would fill in.
+        // A child validator is skipped for a null property, so only the presence rule reports this.
         var command = new CreateDeliveryCommand(
             null,
             Lviv,
@@ -180,21 +151,9 @@ public class DeliveryValidationTests
         Assert.Equal(new[] { nameof(CreateDeliveryCommand.Pickup) }, Failures(command));
     }
 
-    // =====================================================================================
-    // Requesting
-    //
-    // The client request path, over the five fields a client actually sends. The rules are the
-    // create path's and the assertions are written out again on purpose: "a client's 422 names the
-    // same field a dispatcher's does" is the claim, and a claim about two validators cannot be made
-    // by testing one of them.
-    // =====================================================================================
-
     [Fact]
     public void The_minimum_request_is_valid()
     {
-        // Two points, a description and a weight - the same minimum a create has, minus the four
-        // fields the command does not carry. There is nothing to assert about a driver, a client or
-        // a window here, because there is no field a test could set.
         Assert.Empty(Failures(Request()));
     }
 
@@ -203,8 +162,6 @@ public class DeliveryValidationTests
     [InlineData(-1)]
     public void A_requested_weight_that_is_not_positive_is_refused_naming_the_field(decimal weight)
     {
-        // The weight rule reaches the request path unchanged: the column and its check constraint
-        // do not care which endpoint the row arrived through.
         Assert.Contains(
             nameof(RequestDeliveryCommand.PackageWeightKg),
             Failures(Request(weight: weight)));
@@ -241,8 +198,6 @@ public class DeliveryValidationTests
     [Fact]
     public void Requested_notes_longer_than_the_column_are_refused_and_the_longest_allowed_is_not()
     {
-        // The boundary in both directions. A one-sided assertion passes for a validator that
-        // refuses every note, which is the mistake worth catching.
         Assert.Contains(
             nameof(RequestDeliveryCommand.DeliveryNotes),
             Failures(Request(
@@ -258,16 +213,12 @@ public class DeliveryValidationTests
     [InlineData("   ")]
     public void An_absent_requested_note_is_accepted(string? notes)
     {
-        // Notes are optional, and whitespace is the service's business to blank rather than
-        // the validator's to refuse.
         Assert.Empty(Failures(Request(notes: notes)));
     }
 
     [Fact]
     public void A_request_with_no_pickup_is_refused_once_by_name()
     {
-        // Written out rather than through the helper, because "no pickup at all" is precisely the
-        // case a defaulted parameter would fill in.
         var command = new RequestDeliveryCommand(null, Lviv, "Одна палета", 12.5m, null);
 
         Assert.Equal(new[] { nameof(RequestDeliveryCommand.Pickup) }, Failures(command));
@@ -284,8 +235,6 @@ public class DeliveryValidationTests
     [Fact]
     public void A_requested_coordinate_outside_the_map_is_refused_naming_the_location()
     {
-        // The same child validator the create path applies, reported under the location's own name
-        // rather than under "Latitude" - which is the field a form has an input for.
         var failures = Failures(Request(pickup: new LocationInput(91, 30.5234)));
 
         Assert.Contains(failures, failure =>
@@ -299,18 +248,12 @@ public class DeliveryValidationTests
     [InlineData(double.NaN)]
     public void A_requested_dropoff_outside_the_map_is_refused_naming_the_location(double? longitude)
     {
-        // The dropoff's own rule, because the child validator is applied to the two points as two
-        // separate RuleFor blocks - and a block pasted from the pickup's keeps compiling with
-        // `command.Pickup!` in it. The pickup test above passes either way; this one does not.
+        // Catches a dropoff rule pasted from the pickup's that still reads `command.Pickup!`.
         var failures = Failures(Request(dropoff: new LocationInput(49.8397, longitude)));
 
         Assert.Contains(failures, failure =>
             failure.StartsWith(nameof(RequestDeliveryCommand.Dropoff), StringComparison.Ordinal));
     }
-
-    // =====================================================================================
-    // Merging, then validating the merged state
-    // =====================================================================================
 
     [Fact]
     public void An_absent_field_merges_to_what_the_row_already_holds()
@@ -336,8 +279,6 @@ public class DeliveryValidationTests
         Assert.Equal(delivery.DriverId?.Value, merged.DriverId.Value);
         Assert.Equal(delivery.ClientId?.Value, merged.ClientId.Value);
 
-        // The location merges to the stored coordinates, and to those only: a LocationInput is
-        // coordinates, and the address is a cache they own.
         Assert.Equal(delivery.PickupLocation.Latitude, merged.Pickup.Value!.Latitude!.Value);
         Assert.Equal(delivery.PickupLocation.Longitude, merged.Pickup.Value!.Longitude!.Value);
     }
@@ -345,9 +286,6 @@ public class DeliveryValidationTests
     [Fact]
     public void A_present_null_clears_what_may_be_cleared()
     {
-        // The case a plain nullable field cannot express, and the reason Optional exists: an
-        // unassigned delivery is legal, so `driverId: null` is an operation a dispatcher
-        // performs rather than a malformed payload.
         var merged = Update(
             driverId: Optional<int?>.Present(null),
             clientId: Optional<int?>.Present(null),
@@ -365,8 +303,6 @@ public class DeliveryValidationTests
     [Fact]
     public void Every_field_of_a_merged_command_is_present()
     {
-        // What makes the update validator's `.Value` reads safe: it is only ever handed a merge,
-        // and a merge fills in whatever the caller left out.
         var merged = Update().MergedOnto(Stored());
 
         Assert.True(merged.Pickup.HasValue);
@@ -383,8 +319,6 @@ public class DeliveryValidationTests
     [Fact]
     public void An_update_naming_only_the_weight_is_judged_on_the_merged_row()
     {
-        // The merge's whole point: the payload mentions one field, and the other eight are the
-        // row's. Validating the payload would refuse this for a package description it never sent.
         var merged = Update(weight: Optional<decimal>.Present(20m)).MergedOnto(Stored());
 
         Assert.Empty(UpdateFailures(merged));
@@ -394,8 +328,6 @@ public class DeliveryValidationTests
     [Fact]
     public void An_update_that_would_invert_the_stored_window_is_refused()
     {
-        // The rule the merge exists for. The payload carries one bound; the other is already on the
-        // row, and only the pair can be judged.
         var stored = Stored(earliest: Noon, latest: Noon.AddHours(2));
 
         var merged = Update(latest: Optional<DateTimeOffset?>.Present(Noon.AddHours(-1)))
@@ -407,7 +339,6 @@ public class DeliveryValidationTests
     [Fact]
     public void Clearing_one_stored_bound_leaves_the_other_valid()
     {
-        // The window rule again, through the merge: a window with one bound is a window.
         var stored = Stored(earliest: Noon, latest: Noon.AddHours(2));
 
         var merged = Update(earliest: Optional<DateTimeOffset?>.Present(null)).MergedOnto(stored);
@@ -418,8 +349,6 @@ public class DeliveryValidationTests
     [Fact]
     public void An_update_may_not_blank_the_package_details()
     {
-        // Present-and-empty is a value the caller sent, not a field they omitted - which is exactly
-        // the distinction the merge preserves, asserted from the refusing side.
         var merged = Update(details: Optional<string>.Present(string.Empty)).MergedOnto(Stored());
 
         Assert.Contains(nameof(UpdateDeliveryCommand.PackageDetails), UpdateFailures(merged));
@@ -428,7 +357,6 @@ public class DeliveryValidationTests
     [Fact]
     public void An_update_may_not_clear_a_location()
     {
-        // The one present-null the update refuses: a delivery has to be collected somewhere.
         var merged = Update(pickup: Optional<LocationInput>.Present(null)).MergedOnto(Stored());
 
         Assert.Contains(nameof(UpdateDeliveryCommand.Pickup), UpdateFailures(merged));
@@ -444,14 +372,6 @@ public class DeliveryValidationTests
             failure.StartsWith(nameof(UpdateDeliveryCommand.Pickup), StringComparison.Ordinal));
     }
 
-    // =====================================================================================
-    // Timeline notes
-    //
-    // A note can ride on a status change or be an entry in its own right, so the
-    // same text has two commands with deliberately different rules: optional on the change, required
-    // on the standalone note. Both bound by the column.
-    // =====================================================================================
-
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -459,17 +379,12 @@ public class DeliveryValidationTests
     [InlineData("\t\n")]
     public void A_standalone_note_with_nothing_in_it_is_refused_naming_the_field(string? note)
     {
-        // A standalone entry asks for a note, and an entry holding a single space is a line that
-        // renders as blank and reads as a correction nobody wrote. The field name is what lets the
-        // form attach the refusal to the box that produced it.
         Assert.Contains(nameof(AddDeliveryNoteCommand.Note), NoteFailures(note));
     }
 
     [Fact]
     public void A_note_the_length_of_the_column_is_accepted_and_one_character_more_is_not()
     {
-        // The boundary in both directions. A one-sided assertion passes for a validator that
-        // refuses every note, and for one that refuses none.
         Assert.Empty(NoteFailures(new string('я', 1000)));
         Assert.Contains(nameof(AddDeliveryNoteCommand.Note), NoteFailures(new string('я', 1001)));
     }
@@ -477,9 +392,6 @@ public class DeliveryValidationTests
     [Fact]
     public void A_note_is_measured_the_way_it_is_stored()
     {
-        // The service writes the trimmed text, so a note that fits once trimmed must not be refused
-        // for whitespace that never reaches the column. Both commands ask the same question through
-        // the same method, so both are asserted.
         var padded = "  " + new string('я', 1000) + "  ";
 
         Assert.Empty(NoteFailures(padded));
@@ -489,9 +401,7 @@ public class DeliveryValidationTests
     [Fact]
     public void A_status_change_that_names_no_status_is_refused_naming_the_field()
     {
-        // The property is nullable so an omitted field arrives as absent rather than binding to the
-        // enum's first member: without this rule, "you forgot to say where" would be answered with a
-        // 409 about a Pending-to-Pending transition the caller never asked for.
+        // Nullable so an omitted status is not bound to the enum's first member (Pending).
         Assert.Contains(
             nameof(ChangeDeliveryStatusCommand.Status),
             StatusFailures(new ChangeDeliveryStatusCommand(null, null)));
@@ -500,9 +410,7 @@ public class DeliveryValidationTests
     [Fact]
     public void A_status_the_enum_does_not_declare_is_refused_naming_the_field()
     {
-        // The JSON reader is configured to accept integers for an enum, so an undefined member
-        // deserializes cleanly and reaches the validator. Refused here, as a 422 about the payload,
-        // rather than falling through to the lifecycle and being reported as a 409 about the row.
+        // The JSON reader accepts integers for enums, so undefined members reach the validator.
         Assert.Contains(
             nameof(ChangeDeliveryStatusCommand.Status),
             StatusFailures(new ChangeDeliveryStatusCommand((DeliveryStatus)42, null)));
@@ -511,8 +419,6 @@ public class DeliveryValidationTests
     [Fact]
     public void A_status_change_needs_no_note_at_all()
     {
-        // The note is optional on a change: a status advances of its own accord, and
-        // demanding a sentence for every one would put "ok" in a thousand rows.
         Assert.Empty(StatusFailures(new ChangeDeliveryStatusCommand(DeliveryStatus.InTransit, null)));
         Assert.Empty(StatusFailures(new ChangeDeliveryStatusCommand(DeliveryStatus.InTransit, "   ")));
     }
@@ -535,16 +441,9 @@ public class DeliveryValidationTests
     [InlineData(DeliveryStatus.Failed)]
     public void The_validator_judges_no_transition(DeliveryStatus status)
     {
-        // The transition table lives in one place, and this is the other half of that claim:
-        // asking for Delivered out of nowhere is a valid command that the lifecycle then refuses
-        // with a 409. A rule here would report it as a 422 and be the second copy of the
-        // table besides.
+        // Lifecycle legality is not validated here; the entity refuses it with a 409.
         Assert.Empty(StatusFailures(new ChangeDeliveryStatusCommand(status, null)));
     }
-
-    // =====================================================================================
-    // Paging
-    // =====================================================================================
 
     [Theory]
     [InlineData(0, 100, true)]
@@ -558,17 +457,11 @@ public class DeliveryValidationTests
         int limit,
         bool valid)
     {
-        // A limit of two million is refused here rather than handed to the database, and a
-        // limit of zero is a refusal rather than "give me nothing".
         var result = new ListDeliveriesQueryValidator()
             .Validate(new ListDeliveriesQuery(offset, limit));
 
         Assert.Equal(valid, result.IsValid);
     }
-
-    // -------------------------------------------------------------------------------------
-    // Arrangement
-    // -------------------------------------------------------------------------------------
 
     private static CreateDeliveryCommand Create(
         LocationInput? pickup = null,
@@ -591,10 +484,6 @@ public class DeliveryValidationTests
             driverId,
             clientId);
 
-    /// <summary>
-    /// A client's request, with the same defaults <see cref="Create" /> uses so a difference
-    /// between the two suites is a difference between the validators rather than the fixtures.
-    /// </summary>
     private static RequestDeliveryCommand Request(
         LocationInput? pickup = null,
         LocationInput? dropoff = null,
@@ -615,7 +504,6 @@ public class DeliveryValidationTests
         Optional<int?> clientId = default) =>
         new(pickup, dropoff, details, weight, notes, earliest, latest, driverId, clientId);
 
-    /// <summary>A stored row, in the state the merge fills absent fields in from.</summary>
     private static Delivery Stored(
         DateTimeOffset? earliest = null,
         DateTimeOffset? latest = null) =>
@@ -632,12 +520,9 @@ public class DeliveryValidationTests
             WindowEarliestAt = earliest,
             WindowLatestAt = latest,
 
-            // No Status: it has no public setter, and a new delivery is Pending by the entity's own
-            // initializer. That is the state this merge fixture wants anyway.
             CreatedAt = Noon,
         };
 
-    /// <summary>The names of the fields a create was refused on, in order.</summary>
     private static string[] Failures(CreateDeliveryCommand command) =>
     [
         .. new CreateDeliveryCommandValidator()
@@ -647,7 +532,6 @@ public class DeliveryValidationTests
             .Distinct(StringComparer.Ordinal),
     ];
 
-    /// <inheritdoc cref="Failures(CreateDeliveryCommand)" />
     private static string[] Failures(RequestDeliveryCommand command) =>
     [
         .. new RequestDeliveryCommandValidator()
@@ -657,7 +541,6 @@ public class DeliveryValidationTests
             .Distinct(StringComparer.Ordinal),
     ];
 
-    /// <inheritdoc cref="Failures(CreateDeliveryCommand)" />
     private static string[] NoteFailures(string? note) =>
     [
         .. new AddDeliveryNoteCommandValidator()
@@ -667,7 +550,6 @@ public class DeliveryValidationTests
             .Distinct(StringComparer.Ordinal),
     ];
 
-    /// <inheritdoc cref="Failures(CreateDeliveryCommand)" />
     private static string[] StatusFailures(ChangeDeliveryStatusCommand command) =>
     [
         .. new ChangeDeliveryStatusCommandValidator()
@@ -677,7 +559,6 @@ public class DeliveryValidationTests
             .Distinct(StringComparer.Ordinal),
     ];
 
-    /// <inheritdoc cref="Failures(CreateDeliveryCommand)" />
     private static string[] UpdateFailures(UpdateDeliveryCommand merged) =>
     [
         .. new UpdateDeliveryCommandValidator()

@@ -4,16 +4,6 @@ using DriveTrack.Application.Common.Errors;
 
 namespace DriveTrack.Application.Tests.Accounts;
 
-/// <summary>
-/// The registration rules, driven through the real <c>EnsureValidAsync</c> seam so the assertions
-/// are about the <see cref="FieldError"/> list the adapter will actually receive.
-/// <para>
-/// Both halves of each row matter. The field name is what lets a form attach the message to the
-/// input that produced it, and the message key has to be an <see cref="ErrorCode"/> name,
-/// because the adapter resolves it through the same Ukrainian catalogue as <c>error.code</c> — a
-/// sentence there would reach a user untranslated.
-/// </para>
-/// </summary>
 public class RegistrationValidationTests
 {
     private static readonly RegisterClientCommandValidator Registration = new();
@@ -69,8 +59,6 @@ public class RegistrationValidationTests
     [Fact]
     public async Task A_missing_password_is_refused_with_the_weak_password_key()
     {
-        // The same code Identity's own policy failure maps to, so a caller sees one answer to
-        // "the password is not acceptable" whichever half decided it.
         var failure = await Refuse(Valid() with { Password = "", PasswordConfirmation = "" });
 
         AssertField(failure, "Password", nameof(ErrorCode.AUTH_PASSWORD_TOO_WEAK));
@@ -117,22 +105,15 @@ public class RegistrationValidationTests
     [Fact]
     public async Task An_unbounded_password_is_refused_before_it_reaches_the_hasher()
     {
-        // Registration is anonymous and the hasher is deliberately slow, so an unbounded password is
-        // work a stranger can ask the server to do. The ceiling is a rule about the request, which
-        // is why it is here rather than in the store.
         var long_ = new string('p', RegisterClientCommandValidator.PasswordMaximumLength + 1);
         var failure = await Refuse(Valid() with { Password = long_, PasswordConfirmation = long_ });
 
-        // The ceiling, not the strength policy: what is wrong with this password is its length.
         AssertField(failure, "Password", nameof(ErrorCode.AUTH_PASSWORD_TOO_LONG));
     }
 
     [Fact]
     public async Task Sign_in_bounds_the_email_but_leaves_the_password_ceiling_to_the_service()
     {
-        // The email is bounded here. An over-long password is not a validation failure on sign-in:
-        // no stored password can be that long, so UserService answers it as invalid credentials
-        // before the hasher runs - a policy code here would be advice on choosing a password.
         var failure = await Assert.ThrowsAsync<ValidationException>(() =>
             SignIn.EnsureValidAsync(
                 new SignInCommand(
@@ -149,8 +130,6 @@ public class RegistrationValidationTests
     [InlineData("")]
     public async Task Sign_in_refuses_a_missing_password_as_a_required_field(string? password)
     {
-        // An empty box is the shared required-field sentence, not the strength policy: the policy
-        // is about choosing a password, and this caller is entering one.
         var failure = await Assert.ThrowsAsync<ValidationException>(() =>
             SignIn.EnsureValidAsync(
                 new SignInCommand("olena@drivetrack.test", password),
@@ -162,7 +141,6 @@ public class RegistrationValidationTests
     [Fact]
     public async Task Every_offending_field_is_reported_not_only_the_first()
     {
-        // A form that reports one error at a time is a form filled in five times.
         var failure = await Refuse(new RegisterClientCommand(null, null, "nope", "0441234567", "", "x"));
 
         Assert.Equal(ErrorCode.COMMON_VALIDATION_FAILED, failure.Code);
@@ -185,8 +163,7 @@ public class RegistrationValidationTests
     [Fact]
     public async Task Sign_in_accepts_any_well_formed_pair()
     {
-        // Deliberately thin: anything stricter would tell an unauthenticated caller something about
-        // the account they named, and unknown email and wrong password must be indistinguishable.
+        // Deliberately thin: stricter rules would reveal whether the named account exists.
         await SignIn.EnsureValidAsync(
             new SignInCommand("unknown@drivetrack.test", "whatever"),
             TestContext.Current.CancellationToken);

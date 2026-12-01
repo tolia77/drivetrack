@@ -8,10 +8,7 @@ using FluentValidation.Results;
 
 namespace DriveTrack.Application.Tests.Vehicles;
 
-/// <summary>
-/// The vehicle length rules judge the trimmed text, because the service stores it trimmed: a value of
-/// exactly the column's width with a trailing space fits once trimmed.
-/// </summary>
+// The service stores trimmed text, so a value of exactly the column width plus a trailing space must pass.
 public class VehicleValidationTests
 {
     private static readonly string Plate20 =

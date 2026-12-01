@@ -13,20 +13,8 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Tests.Common;
 
-/// <summary>
-/// The paging rules every list shares: which sort names a list accepts, and that every list
-/// validator refuses the same things the same way.
-/// <para>
-/// Pure functions and validators, so asserted here without Docker. Whether the database then
-/// orders, filters and counts the way the page says is the integration suite's question.
-/// </para>
-/// </summary>
 public class PagingTests
 {
-    // =====================================================================================
-    // Sort names
-    // =====================================================================================
-
     [Theory]
     [InlineData(null, true)]
     [InlineData("", true)]
@@ -39,8 +27,7 @@ public class PagingTests
     [InlineData("Status,Window", false)]
     public void A_sort_is_a_column_name_and_never_a_number(string? sort, bool known)
     {
-        // Enum.TryParse would accept "3" - the fourth member by declaration order - and "42", which
-        // is no member at all. Neither is a column name a caller could have read anywhere.
+        // Enum.TryParse would accept "3" (a member ordinal) and "42" (no member at all).
         Assert.Equal(known, ListSort.IsKnown<DeliverySort>(sort));
     }
 
@@ -51,10 +38,6 @@ public class PagingTests
         Assert.Null(ListSort.Parse<DeliverySort>(null));
         Assert.Null(ListSort.Parse<DeliverySort>("bogus"));
     }
-
-    // =====================================================================================
-    // Every list validator
-    // =====================================================================================
 
     public static TheoryData<string> Lists() =>
     [
@@ -72,8 +55,6 @@ public class PagingTests
     [MemberData(nameof(Lists))]
     public void Every_list_refuses_an_unknown_sort_with_the_shared_code(string list)
     {
-        // The bad-input case: `?sort=bogus` is a 422 naming the sort, never a quiet
-        // fallback to an order the caller did not ask for.
         var failure = Assert.Single(Validate(list, offset: 0, limit: 10, sort: "bogus").Errors);
 
         Assert.Equal("Sort", failure.PropertyName);
@@ -84,12 +65,9 @@ public class PagingTests
     [MemberData(nameof(Lists))]
     public void Every_list_keeps_the_ceiling_of_a_hundred(string list)
     {
-        // The validator ceiling stays where it was: a page of a hundred is the most a caller
-        // may ask for, and a hundred and one is refused with the shared paging code.
         Assert.True(Validate(list, offset: 0, limit: 100, sort: null).IsValid);
 
-        // One past the ceiling, not merely far past it: a ceiling anywhere from 101 to 499 would
-        // pass a check made only at 500.
+        // One past the ceiling too: a check only at 500 would pass a ceiling anywhere up to 499.
         foreach (var limit in new[] { 101, 500 })
         {
             var failure = Assert.Single(Validate(list, offset: 0, limit: limit, sort: null).Errors);

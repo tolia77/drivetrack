@@ -3,22 +3,11 @@ using DriveTrack.Domain.Deliveries;
 
 namespace DriveTrack.Application.Tests.Deliveries;
 
-/// <summary>
-/// The delivery lifecycle where it lives: on the entity.
-/// <para>
-/// The transition table lives in exactly one place, so this is the only suite that can assert
-/// it directly — and it needs no Docker, no host and no clock, which is the point. The endpoint
-/// suite asserts that a refusal reaches the wire as a 409 naming both statuses; this asserts that
-/// it is a refusal at all, and that the legal moves are the ones the requirements list.
-/// </para>
-/// </summary>
 public class DeliveryLifecycleTests
 {
     [Fact]
     public void A_new_delivery_is_pending()
     {
-        // Structural rather than a rule anybody applies: the initializer is the only
-        // thing that can set an opening status, and nothing outside the entity can set any status.
         Assert.Equal(DeliveryStatus.Pending, New().Status);
     }
 
@@ -31,19 +20,13 @@ public class DeliveryLifecycleTests
         DeliveryStatus from,
         DeliveryStatus[] expected)
     {
-        // The whole table in one place: Pending to In-Transit, In-Transit to Delivered or Failed,
-        // Failed back to In-Transit as a retry, and Delivered terminal. Asserted as
-        // equality rather than as containment, so a transition added without a decision fails here
-        // rather than widening the lifecycle unnoticed.
+        // Equality, not containment, so an undecided new transition fails here.
         Assert.Equal(expected, Delivery.NextStatuses(from));
     }
 
     [Fact]
     public void Every_status_has_a_declared_answer()
     {
-        // Totality, walked rather than listed, so a fifth status added to the enum is covered here
-        // without anyone remembering to add a row. NextStatuses throws for an undeclared status,
-        // which is what turns "we forgot" into a failing test rather than a silent dead end.
         var statuses = Enum.GetValues<DeliveryStatus>();
 
         Assert.NotEmpty(statuses);
@@ -57,8 +40,7 @@ public class DeliveryLifecycleTests
     [Fact]
     public void A_status_outside_the_enum_is_refused_rather_than_read_as_a_dead_end()
     {
-        // The arm the walk above cannot reach. Without it, a `_ => []` default would pass every
-        // other assertion here and turn a typo into a delivery nothing can move.
+        // Guards against a `_ => []` default arm.
         Assert.Throws<ArgumentOutOfRangeException>(() => Delivery.NextStatuses((DeliveryStatus)42));
     }
 
@@ -76,7 +58,6 @@ public class DeliveryLifecycleTests
     }
 
     [Theory]
-    // Nothing jumps the lifecycle.
     [InlineData(DeliveryStatus.Pending, DeliveryStatus.Delivered)]
     [InlineData(DeliveryStatus.Pending, DeliveryStatus.Failed)]
     [InlineData(DeliveryStatus.Failed, DeliveryStatus.Delivered)]
@@ -85,9 +66,7 @@ public class DeliveryLifecycleTests
     [InlineData(DeliveryStatus.Delivered, DeliveryStatus.InTransit)]
     [InlineData(DeliveryStatus.Delivered, DeliveryStatus.Failed)]
     [InlineData(DeliveryStatus.Failed, DeliveryStatus.Pending)]
-    // Re-sending the status a delivery already holds. Refused rather than treated as a no-op,
-    // because the caller of this is about to write a timeline entry, and an entry saying a parcel
-    // moved from In-Transit to In-Transit records something that did not happen.
+    // Same-status moves are refused: they would write a false timeline entry.
     [InlineData(DeliveryStatus.Pending, DeliveryStatus.Pending)]
     [InlineData(DeliveryStatus.InTransit, DeliveryStatus.InTransit)]
     [InlineData(DeliveryStatus.Delivered, DeliveryStatus.Delivered)]
@@ -98,8 +77,6 @@ public class DeliveryLifecycleTests
 
         Assert.False(delivery.TryChangeStatus(to));
 
-        // The second half, and the half a bare `Assert.False` would miss: a mutator that reported
-        // failure after assigning would leave the row in the status it just refused to move to.
         Assert.Equal(from, delivery.Status);
     }
 
@@ -110,9 +87,6 @@ public class DeliveryLifecycleTests
     [InlineData(DeliveryStatus.Failed)]
     public void Delivered_is_terminal_whatever_is_asked_of_it(DeliveryStatus requested)
     {
-        // Stated as its own claim rather than left to the matrix above: "Delivered leads nowhere"
-        // is the requirement, and a table that happened to list every pair is not the same
-        // assertion as one that walks the enum.
         var delivered = At(DeliveryStatus.Delivered);
 
         Assert.False(delivered.TryChangeStatus(requested));
@@ -122,8 +96,6 @@ public class DeliveryLifecycleTests
     [Fact]
     public void A_failed_delivery_goes_back_on_the_road_and_can_then_be_delivered()
     {
-        // The retry, walked end to end: the failure is not terminal, and the retry rejoins the
-        // ordinary lifecycle rather than becoming a branch of its own.
         var delivery = At(DeliveryStatus.Failed);
 
         Assert.True(delivery.TryChangeStatus(DeliveryStatus.InTransit));
@@ -131,7 +103,6 @@ public class DeliveryLifecycleTests
         Assert.Equal(DeliveryStatus.Delivered, delivery.Status);
     }
 
-    /// <summary>A new delivery, in the only status a new one can hold.</summary>
     private static Delivery New() =>
         new()
         {
@@ -142,11 +113,7 @@ public class DeliveryLifecycleTests
             CreatedAt = new DateTimeOffset(2026, 9, 7, 12, 0, 0, TimeSpan.Zero),
         };
 
-    /// <summary>
-    /// A delivery standing in <paramref name="status"/>, reached the only way one can be: by
-    /// walking the lifecycle. There is no back door here for the same reason there is none in
-    /// production — a fixture that could fabricate an unreachable state would test one.
-    /// </summary>
+    // No back door: a fixture that fabricated an unreachable state would test one.
     private static Delivery At(DeliveryStatus status)
     {
         var delivery = New();

@@ -10,11 +10,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.0" />
   </ItemGroup>
 
-  <!--
-    Application and Domain only. The guard coverage gate reads compiled IL from the Application
-    assembly, and the guard and the validators need nothing else - a database reference here
-    would make a suite that must run without Docker depend on it.
-  -->
+  <!-- No database reference: this suite must run without Docker. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\DriveTrack.Domain\DriveTrack.Domain.csproj" />
     <ProjectReference Include="..\..\src\DriveTrack.Application\DriveTrack.Application.csproj" />

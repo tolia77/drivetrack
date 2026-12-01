@@ -5,16 +5,6 @@ using DriveTrack.Application.Common.Errors;
 
 namespace DriveTrack.Application.Tests.Accounts;
 
-/// <summary>
-/// The account administration 422 cases, driven through the real <c>EnsureValidAsync</c>
-/// seam so the assertions are about the <see cref="FieldError"/> list the adapter will
-/// actually receive.
-/// <para>
-/// Every one of these runs without a database, and that is the point of validating the merged state
-/// rather than the payload: "is this row still legal" is a question about a record, and a question
-/// about a record needs no container to answer.
-/// </para>
-/// </summary>
 public class AccountAdministrationValidationTests
 {
     private static readonly ClientAccountStateValidator ClientState = new();
@@ -24,8 +14,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task A_merged_client_that_changed_nothing_passes()
     {
-        // The commonest edit there is: the caller sent one field, everything else was merged back
-        // in from the row, and the result is the row as it already was.
         await ClientState.EnsureValidAsync(
             ValidClient(),
             TestContext.Current.CancellationToken);
@@ -34,8 +22,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task A_merged_client_with_no_password_passes()
     {
-        // Null here is the absent case - the caller left the password box empty -
-        // and a rule that refused it would make "leave the password alone" impossible to express.
         await ClientState.EnsureValidAsync(
             ValidClient() with { Password = null },
             TestContext.Current.CancellationToken);
@@ -56,8 +42,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task Clearing_a_client_phone_number_is_refused_rather_than_written()
     {
-        // Present-null on a required field is a caller asking to clear something that cannot be
-        // cleared. It is a 422, not a silent no-op, and not an empty string in the column.
         var failure = await Refuse(ClientState, ValidClient() with { PhoneNumber = null });
 
         AssertField(failure, "PhoneNumber", nameof(ErrorCode.AUTH_PHONE_NUMBER_INVALID));
@@ -84,8 +68,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task An_empty_password_the_caller_actually_sent_is_refused()
     {
-        // The other half of the absent/present distinction. Absent is "unchanged"; an empty string
-        // is a password somebody typed nothing into, and it is refused with the strength code.
         var failure = await Refuse(ClientState, ValidClient() with { Password = string.Empty });
 
         AssertField(failure, "Password", nameof(ErrorCode.AUTH_PASSWORD_TOO_WEAK));
@@ -98,7 +80,6 @@ public class AccountAdministrationValidationTests
             ClientState,
             ValidClient() with { Password = new string('a', 129) });
 
-        // The ceiling, not the strength policy: what is wrong with this password is its length.
         AssertField(failure, "Password", nameof(ErrorCode.AUTH_PASSWORD_TOO_LONG));
     }
 
@@ -108,9 +89,6 @@ public class AccountAdministrationValidationTests
     [InlineData("@drivetrack.test")]
     public async Task A_merged_client_email_that_is_not_an_address_is_refused(string email)
     {
-        // The administrator half of an email change. The merged state carries the stored address
-        // when the body omits one, so the only way to reach this rule is to have actually sent
-        // something.
         var failure = await Refuse(ClientState, ValidClient() with { Email = email });
 
         AssertField(failure, "Email", nameof(ErrorCode.AUTH_EMAIL_INVALID));
@@ -119,8 +97,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task Clearing_a_client_email_is_refused_rather_than_written()
     {
-        // Present-null on the address a client signs in with: an account nobody can reach is not an
-        // edit, so it is a 422 rather than an empty column.
         var failure = await Refuse(ClientState, ValidClient() with { Email = null });
 
         AssertField(failure, "Email", nameof(ErrorCode.AUTH_EMAIL_INVALID));
@@ -137,8 +113,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task A_merged_dispatcher_with_a_blank_password_passes()
     {
-        // "Admin edits a dispatcher, blank password" changes the name and leaves
-        // the existing password signing in.
         await DispatcherState.EnsureValidAsync(
             ValidDispatcher() with { Password = null },
             TestContext.Current.CancellationToken);
@@ -174,8 +148,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task Creating_a_dispatcher_without_a_password_is_refused()
     {
-        // Creation is not a merge: there is no stored password to fall back to, so absence here is
-        // a missing field rather than an unchanged one.
         var failure = await Refuse(CreateDispatcher, ValidCreate() with { Password = null });
 
         AssertField(failure, "Password", nameof(ErrorCode.AUTH_PASSWORD_TOO_WEAK));
@@ -192,10 +164,6 @@ public class AccountAdministrationValidationTests
     [Fact]
     public async Task Every_message_is_an_error_code_name_rather_than_a_sentence()
     {
-        // Translation by construction: the adapter resolves a field message through the same
-        // Ukrainian catalogue as error.code, so a sentence here would reach a user untranslated.
-        // Asserted across the whole validator rather than row by row, because the failure mode is
-        // one rule somebody wrote in prose.
         var codes = Enum.GetNames<ErrorCode>().ToHashSet(StringComparer.Ordinal);
 
         var failures = new List<ValidationException>
@@ -233,8 +201,6 @@ public class AccountAdministrationValidationTests
 
     private static void AssertField(ValidationException failure, string field, string messageKey)
     {
-        // Contains rather than Single, as the registration suite does: an empty value breaks two
-        // rules on the same field at once, and both are reported rather than one.
         Assert.Equal(ErrorCode.COMMON_VALIDATION_FAILED, failure.Code);
         Assert.Contains(
             failure.FieldErrors,

@@ -6,14 +6,6 @@ using DriveTrack.Domain.Deliveries;
 
 namespace DriveTrack.Application.Tests.Deliveries;
 
-/// <summary>
-/// What a client reads when their delivery changes state.
-/// <para>
-/// It names the delivery by where it is going, because that is what the client sees on their own
-/// list. It used to quote the row's id, which no screen ever shows - so the one fact meant to tie
-/// the mail to a delivery was a number the client had nothing to match against.
-/// </para>
-/// </summary>
 public class StatusChangeEmailTests
 {
     [Fact]

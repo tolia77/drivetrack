@@ -8,10 +8,6 @@ using FluentValidation.Results;
 
 namespace DriveTrack.Application.Tests.Drivers;
 
-/// <summary>
-/// The driver length rules judge the trimmed text, because the service stores it trimmed: a value of
-/// exactly the column's width with a trailing space fits once trimmed.
-/// </summary>
 public class DriverValidationTests
 {
     [Fact]
