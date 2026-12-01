@@ -444,11 +444,12 @@
     color: var(--dt-nav-ink);
 }
 
-/* focus-ring vanishes on nav-bg, so use focus-ring-on-dark; `.btn:focus` too, or the theme's ring wins. */
-.dt-landing-dark ::deep :focus-visible,
+/* focus-ring vanishes on nav-bg, so use focus-ring-on-dark; `.btn:focus` too, or the theme's ring wins.
+   Not on tabindex="-1": FocusOnNavigate focuses the hero <h1> on load, and this outranks the theme's h1:focus. */
+.dt-landing-dark ::deep :focus-visible:not([tabindex="-1"]),
 .dt-landing-dark ::deep .btn:focus,
 .dt-landing-dark ::deep .dt-lang__select:focus,
-.dt-landing-hero-section ::deep :focus-visible,
+.dt-landing-hero-section ::deep :focus-visible:not([tabindex="-1"]),
 .dt-landing-hero-section ::deep .btn:focus {
     outline: var(--dt-border-width-focus) solid var(--dt-focus-ring-on-dark);
     outline-offset: var(--dt-border-width-focus);
