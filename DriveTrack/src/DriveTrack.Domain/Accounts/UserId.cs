@@ -2,19 +2,8 @@ using System.Globalization;
 
 namespace DriveTrack.Domain.Accounts;
 
-/// <summary>
-/// The identity of an application user row.
-/// <para>
-/// <see cref="UserId"/>, <see cref="DriverId"/> and <see cref="ClientId"/> are three
-/// distinct types over <see cref="int"/> with no conversion between them, so
-/// <c>entry.ActorUserId == caller.DriverId</c> does not compile. That is the whole point:
-/// the original system typed all three as <c>int</c>, which let an ownership check compare
-/// the wrong number and silently authorize the wrong caller.
-/// </para>
-/// </summary>
-/// <param name="Value">The underlying surrogate key.</param>
+/// <summary>Distinct from DriverId and ClientId so ownership checks cannot compare the wrong ids.</summary>
 public readonly record struct UserId(int Value)
 {
-    /// <summary>The bare key, so an id reads as a number wherever it is written into text.</summary>
     public override string ToString() => Value.ToString(CultureInfo.InvariantCulture);
 }

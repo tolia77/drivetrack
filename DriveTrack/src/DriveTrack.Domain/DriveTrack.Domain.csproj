@@ -1,8 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!--
-    Domain is the root of the dependency graph.
-    It has no ProjectReference and no PackageReference, and must acquire neither.
-  -->
+  <!-- Domain is the root of the dependency graph: it must take no project or package references. -->
 
 </Project>

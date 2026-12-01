@@ -1,34 +1,11 @@
 namespace DriveTrack.Application.Common.Locations;
 
-/// <summary>
-/// A point a map component can show, expressed once for every capability.
-/// <para>
-/// A DTO normally lives beside the feature that owns it; this is the deliberate exception. The one
-/// shared map is a UI component, and a component that bound to
-/// <c>DriveTrack.Domain.Common.Location</c> would tie the shell to the domain model — so
-/// coordinates cross the boundary as this pair instead, and every capability hands the
-/// same shape to the same component.
-/// </para>
-/// <para>
-/// The ranges are checked at construction rather than trusted, because the failure they prevent is
-/// silent: a latitude of 500 raises nothing anywhere, it produces a map centred on nothing and a
-/// marker nobody ever finds. The properties are get-only rather than <c>init</c> for the same
-/// reason — a <c>with</c> expression would otherwise be a way around the constructor.
-/// </para>
-/// </summary>
+/// <summary>Get-only properties so a <c>with</c> expression cannot bypass the range checks.</summary>
 public readonly record struct MapLocation
 {
-    /// <summary>Creates a location, rejecting coordinates no map could show.</summary>
-    /// <param name="latitude">Latitude in decimal degrees, −90 to 90.</param>
-    /// <param name="longitude">Longitude in decimal degrees, −180 to 180.</param>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// A coordinate falls outside the decimal-degree range, named by the component that is wrong.
-    /// </exception>
     public MapLocation(double latitude, double longitude)
     {
-        // Written as a negated range rather than two comparisons, so NaN — which fails every
-        // comparison — is rejected by the same guard instead of slipping through as "not greater
-        // than 90". A coordinate that is not a number is not a point on the map either.
+        // Negated range so NaN is rejected too.
         if (!(latitude >= -90 && latitude <= 90))
         {
             throw new ArgumentOutOfRangeException(
@@ -49,15 +26,10 @@ public readonly record struct MapLocation
         Longitude = longitude;
     }
 
-    /// <summary>Latitude in decimal degrees.</summary>
     public double Latitude { get; }
 
-    /// <summary>Longitude in decimal degrees.</summary>
     public double Longitude { get; }
 
-    /// <summary>Splits the pair, so a caller can name both halves in one statement.</summary>
-    /// <param name="latitude">Latitude in decimal degrees.</param>
-    /// <param name="longitude">Longitude in decimal degrees.</param>
     public void Deconstruct(out double latitude, out double longitude)
     {
         latitude = Latitude;
