@@ -83,7 +83,6 @@
                     <span class="dt-credential__label">@Localizer["CurrentEmail"]</span>
                     <span class="dt-credential__value">@_profile.Email</span>
                 </div>
-                <p class="dt-credential__hint">@Localizer["EmailHint"]</p>
                 <button type="button" class="btn btn-secondary dt-profile-email" @onclick="ShowEmailAsync">
                     <Icon Name="IconName.Edit" />@Localizer["ChangeEmail"]
                 </button>
@@ -96,7 +95,6 @@
                     <span class="dt-credential__label">@Localizer["CurrentPassword"]</span>
                     <span class="dt-credential__value dt-credential__mask" aria-hidden="true">••••••••••</span>
                 </div>
-                <p class="dt-credential__hint">@Localizer["PasswordHint"]</p>
                 <button type="button" class="btn btn-secondary dt-profile-password" @onclick="ShowPasswordAsync">
                     <Icon Name="IconName.Edit" />@Localizer["ChangePassword"]
                 </button>

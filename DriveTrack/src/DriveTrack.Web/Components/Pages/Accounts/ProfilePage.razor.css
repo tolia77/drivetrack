@@ -90,13 +90,6 @@
     letter-spacing: var(--dt-space-1);
 }
 
-.dt-credential__hint {
-    margin: 0;
-    color: var(--dt-ink-muted);
-    font-size: var(--dt-small-font-size);
-    line-height: var(--dt-small-line-height);
-}
-
 @media (max-width: 640.98px) {
     .dt-profile-layout .btn {
         min-height: var(--dt-touch-target);

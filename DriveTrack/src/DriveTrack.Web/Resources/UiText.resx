@@ -1019,12 +1019,6 @@
   <data name="CurrentEmail" xml:space="preserve">
     <value>Поточна адреса</value>
   </data>
-  <data name="EmailHint" xml:space="preserve">
-    <value>З цією адресою ви входите в систему.</value>
-  </data>
-  <data name="PasswordHint" xml:space="preserve">
-    <value>Щоб змінити пароль, потрібен поточний.</value>
-  </data>
   <!-- Each screen's create action named for what it brings into being, rather than one shared
        "Create": a driver, a vehicle, a shift and a dispatcher are added; a delivery is a new order,
        so it is created. Add is the dispatcher dialog's
