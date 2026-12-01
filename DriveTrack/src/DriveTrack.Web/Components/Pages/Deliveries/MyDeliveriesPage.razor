@@ -6,6 +6,7 @@
 @inject IDeliveryService Mine
 @inject ICurrentUser Caller
 @inject IStringLocalizer<UiText> Localizer
+@inject TimeProvider Clock
 @inherits PagedScreen<ListDeliveriesQuery, AssignedDeliverySummary, DeliverySort>
 
 <PageTitle>@Localizer["MyDeliveriesTitle"]</PageTitle>
@@ -450,8 +451,8 @@
 
     private static string Describe(LocationView location) => LocationText.Describe(location);
 
-    private static string Window(AssignedDeliverySummary delivery) =>
-        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt);
+    private string Window(AssignedDeliverySummary delivery) =>
+        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock);
 
     // No driver, client, status or window: RequestDeliveryCommand has no field for them.
     internal sealed class RequestForm

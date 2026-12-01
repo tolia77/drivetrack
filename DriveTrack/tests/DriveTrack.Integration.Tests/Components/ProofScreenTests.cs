@@ -102,12 +102,13 @@ public class ProofScreenTests
     {
         var html = await RenderCaptureAsync(Parcel);
 
-        var text = SharedMarkup.TextOf(html);
+        // Decoded: the window's no-break spaces reach the markup as &#xA0;.
+        var text = System.Net.WebUtility.HtmlDecode(SharedMarkup.TextOf(html));
 
         Assert.Contains("вул. Хрещатик, 22", text, StringComparison.Ordinal);
         Assert.Contains("Дві коробки", text, StringComparison.Ordinal);
         Assert.Contains(
-            Web.Components.Shared.Display.CellText.Window(Parcel.WindowEarliestAt, Parcel.WindowLatestAt),
+            Web.Components.Shared.Display.CellText.Window(Parcel.WindowEarliestAt, Parcel.WindowLatestAt, TimeProvider.System),
             text,
             StringComparison.Ordinal);
 

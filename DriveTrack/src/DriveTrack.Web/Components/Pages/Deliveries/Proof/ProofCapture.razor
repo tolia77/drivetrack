@@ -5,6 +5,7 @@
 @inject IProofOfDeliveryService Proofs
 @inject IJSRuntime JS
 @inject IStringLocalizer<UiText> Localizer
+@inject TimeProvider Clock
 @inherits CircuitScopedComponent
 @implements IAsyncDisposable
 
@@ -347,6 +348,6 @@
 
     private static string Describe(LocationView location) => LocationText.Describe(location);
 
-    private static string Window(AssignedDeliverySummary delivery) =>
-        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt);
+    private string Window(AssignedDeliverySummary delivery) =>
+        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock);
 }

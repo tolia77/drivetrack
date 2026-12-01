@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.RegularExpressions;
 using DriveTrack.Application.Accounts.Clients;
 using DriveTrack.Application.Authorization;
@@ -169,15 +170,31 @@ public partial class DeliveryScreenTests
 
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
 
-    /// <summary>Composed rather than a literal, so the case passes in any time zone.</summary>
-    private static string Moment(DateTimeOffset instant) =>
-        instant.ToLocalTime().ToString("g", Ukrainian);
+    /// <summary>
+    /// Composed rather than a literal, so the case passes in any time zone and any year. Its own
+    /// shape is pinned by <see cref="CellTextTests"/>; no-break spaces fold as <see cref="Words"/> folds them.
+    /// </summary>
+    private static string Moment(DateTimeOffset instant)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = Ukrainian;
+
+        try
+        {
+            return CellText.Moment(instant.ToLocalTime(), TimeProvider.System).Replace('\u00A0', ' ');
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
 
     private static string Time(DateTimeOffset instant) =>
         instant.ToLocalTime().ToString("t", Ukrainian);
 
+    // Decoded: the window's no-break spaces reach the markup as &#xA0;.
     private static string Words(string html) => Regex
-        .Replace(SharedMarkup.TextOf(html), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(5))
+        .Replace(WebUtility.HtmlDecode(SharedMarkup.TextOf(html)), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(5))
         .Trim();
 
     private static DeliverySummary Row(

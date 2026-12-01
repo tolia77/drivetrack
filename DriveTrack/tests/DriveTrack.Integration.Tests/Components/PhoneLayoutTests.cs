@@ -64,7 +64,6 @@ public class PhoneLayoutTests
         Assert.Contains($".{OptIn} tr.dt-table-row", block, StringComparison.Ordinal);
         Assert.Contains($".{OptIn} tr.dt-table-row td", block, StringComparison.Ordinal);
         Assert.Contains($".{OptIn} tr.dt-table-row td.dt-table-actions", block, StringComparison.Ordinal);
-        Assert.Contains($".{OptIn} tr.dt-table-row td.dt-table-window", block, StringComparison.Ordinal);
         Assert.Contains($".{OptIn} tr.dt-table-row td:empty", block, StringComparison.Ordinal);
         Assert.Contains($".{OptIn} tr.dt-table-row .btn", block, StringComparison.Ordinal);
 

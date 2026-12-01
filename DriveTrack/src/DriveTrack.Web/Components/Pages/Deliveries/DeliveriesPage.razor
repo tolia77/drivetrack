@@ -8,6 +8,7 @@
 @inject IVehicleService VehicleFleet
 @inject IClientAdministrationService ClientRoster
 @inject ICurrentUser Caller
+@inject TimeProvider Clock
 @inject IStringLocalizer<UiText> Localizer
 @inherits PagedScreen<ListDeliveriesQuery, DeliverySummary, DeliverySort>
 
@@ -641,11 +642,11 @@
     private Func<Task> ProofHandler(DeliverySummary delivery) => () => ShowProofAsync(delivery);
 
     // Local is the server's zone: Blazor Server's ToLocalTime resolves against the host.
-    private static string Created(DeliverySummary delivery) =>
-        delivery.CreatedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture);
+    private string Created(DeliverySummary delivery) =>
+        CellText.Moment(delivery.CreatedAt.ToLocalTime(), Clock);
 
-    private static string Window(DeliverySummary delivery) =>
-        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt);
+    private string Window(DeliverySummary delivery) =>
+        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock);
 
     // Off-duty drivers are flagged, not removed: dispatch assigns ahead of shifts. An unreviewed driver shows no value, never 0.
     // ShiftOpen/ShiftClosed describe the driver now; ShiftRunning/ShiftFinished describe a shift. Do not merge the pairs.

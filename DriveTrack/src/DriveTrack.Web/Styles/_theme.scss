@@ -1079,11 +1079,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         display: none;
     }
 
-    // Release the window's nowrap: a two-bound window is wider than a phone card.
-    .dt-table-cards tr.dt-table-row td.dt-table-window {
-        white-space: normal;
-    }
-
     // Long enough to override DtDataTable's `::deep td.dt-table-actions`.
     .dt-table-cards tr.dt-table-row td.dt-table-actions {
         display: flex;
@@ -1239,11 +1234,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
 
 .dt-muted {
     color: var(--dt-ink-muted);
-}
-
-// A range must not break, or its bounds read as two times. Card layouts release this.
-td.dt-table-window {
-    white-space: nowrap;
 }
 
 td.dt-table-window .dt-badge {

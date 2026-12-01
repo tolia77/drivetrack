@@ -6,6 +6,7 @@
 @inject IDashboardService Dashboards
 @inject ICurrentUser Caller
 @inject IStringLocalizer<UiText> Localizer
+@inject TimeProvider Clock
 @inherits CircuitScopedComponent
 
 <PageTitle>@Localizer["NavDashboard"]</PageTitle>
@@ -91,7 +92,7 @@
                                 @foreach (var delivery in view.Today)
                                 {
                                     <li class="dt-dashboard__item">
-                                        <span class="dt-dashboard__window">@CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt)</span>
+                                        <span class="dt-dashboard__window">@CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock)</span>
                                         <span class="dt-dashboard__main">
                                             <span class="dt-dashboard__title">@LocationText.Describe(delivery.Dropoff)</span>
                                             <span class="dt-dashboard__meta">@DriverOf(delivery)</span>
@@ -495,5 +496,5 @@
         return who + Dot + When(review.CreatedAt);
     }
 
-    private static string When(DateTimeOffset instant) => CellText.Moment(instant.ToLocalTime());
+    private string When(DateTimeOffset instant) => CellText.Moment(instant.ToLocalTime(), Clock);
 }
