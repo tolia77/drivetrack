@@ -6,40 +6,49 @@
    markup scan. *@
 
 <label class="form-label dt-type-label" for="@BoxId">@Localizer["AddressSearch"]</label>
-<div class="input-group">
-    <input id="@BoxId" class="form-control"
-           @bind="Search.Query"
-           @bind:event="oninput"
-           @onkeydown="Enter" />
-    <button type="button" class="btn btn-outline-secondary @SearchHook"
-            disabled="@Search.IsBusy"
-            @onclick="Run">
-        <Icon Name="IconName.Search" />@Localizer["AddressSearchAction"]
-    </button>
+@* The search row and its matches share one positioned box: the list lies over what follows (the map)
+   instead of pushing it down. *@
+<div class="dt-addr-search">
+    <div class="input-group">
+        <input id="@BoxId" class="form-control"
+               @bind="Search.Query"
+               @bind:event="oninput"
+               @onkeydown="KeyDown" />
+        <button type="button" class="btn btn-outline-secondary @SearchHook"
+                disabled="@Search.IsBusy"
+                @onclick="Run">
+            <Icon Name="IconName.Search" />@Localizer["AddressSearchAction"]
+        </button>
+    </div>
+    @if (Search.Matches.Count > 0)
+    {
+        <ul class="list-group dt-addr-matches">
+            @foreach (var match in Search.Matches)
+            {
+                <li class="list-group-item">
+                    <button type="button" class="btn btn-link @MatchHook"
+                            @onclick="Pick(match)">@match.Address</button>
+                </li>
+            }
+        </ul>
+    }
 </div>
 <div class="form-text">@Localizer["AddressSearchHint"]</div>
-@* Its own banner, so a search cannot overwrite a save refusal in the dialog's banner. *@
+@* Its own banner, so a search cannot overwrite a save refusal in the form's banner. *@
 <DtFailureBanner Failures="Search.Failures" />
 @if (Search.FoundNothing)
 {
     <div class="form-text @EmptyHook" role="status">@Localizer["AddressSearchEmpty"]</div>
 }
-@if (Search.Matches.Count > 0)
-{
-    <ul class="list-group mb-2 dt-addr-matches">
-        @foreach (var match in Search.Matches)
-        {
-            <li class="list-group-item">
-                <button type="button" class="btn btn-link @MatchHook"
-                        @onclick="Pick(match)">@match.Address</button>
-            </li>
-        }
-    </ul>
-}
 @* Not a <label>: a map is not a labelable control. The text becomes the map's accessible name. *@
 <div class="form-label dt-type-label">@Label</div>
 @* A sibling of DtMap, never a child: Leaflet owns the map container's DOM and would wipe it. *@
 <DtMap Value="Value" ValueChanged="Picked" Picker="true" Label="@Label" />
+@* A property, not a call: the localization scan stops at the first closing parenthesis. *@
+@if (Chosen is not null)
+{
+    <div class="form-text @ChosenHook" role="status">@Chosen</div>
+}
 <DtFieldError Field="@Field" Failures="Failures" />
 
 @code {
@@ -78,12 +87,28 @@
 
     private string MatchHook => $"dt-{Prefix}-match";
 
+    private string ChosenHook => $"dt-{Prefix}-chosen";
+
+    // Null until a point is set, by a chosen match or a click on the map; the map alone does not say so in words.
+    private string? Chosen => Value is { } point
+        ? string.Format(
+            System.Globalization.CultureInfo.CurrentCulture,
+            Localizer["AddressPointChosen"].Value,
+            LocationText.Describe(point))
+        : null;
+
     private Task Run() => Search.RunAsync(Places.SearchPlacesAsync, CircuitToken);
 
     // The busy check stops a held Enter from sending overlapping lookups whose slower answer wins.
-    // No preventDefault needed: callers render this outside their EditForm.
-    private async Task Enter(KeyboardEventArgs args)
+    // No preventDefault needed: callers render this outside their EditForm. Escape closes the matches
+    // without choosing one, uncovering the map they lie over.
+    private async Task KeyDown(KeyboardEventArgs args)
     {
+        if (args.Key == "Escape")
+        {
+            Search.Dismiss();
+        }
+
         if (args.Key == "Enter" && !Search.IsBusy)
         {
             await Run();
@@ -99,5 +124,11 @@
         return ValueChanged.InvokeAsync(match.Point);
     }
 
-    private Task Picked(MapLocation point) => ValueChanged.InvokeAsync(point);
+    // A point picked on the map is a choice too, so the matches it was offered over close.
+    private Task Picked(MapLocation point)
+    {
+        Search.Dismiss();
+
+        return ValueChanged.InvokeAsync(point);
+    }
 }

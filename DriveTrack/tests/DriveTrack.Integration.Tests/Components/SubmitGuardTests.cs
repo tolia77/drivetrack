@@ -29,7 +29,7 @@ public class SubmitGuardTests
     [
         ("Pages/Chat/ChatPage.razor", "SendAsync", "_sending", "dt-chat-send"),
         (MarkupOnlyGuard, "CaptureAsync", "_saving", "dt-proof-submit"),
-        ("Pages/Deliveries/DeliveryFormDialog.razor", "SaveAsync", "_saving", @"form=""delivery-form"""),
+        ("Pages/Deliveries/DeliveryFormPage.razor", "SaveAsync", "_saving", @"form=""delivery-form"""),
         ("Pages/Vehicles/VehiclesPage.razor", "SaveAsync", "_saving", @"form=""vehicle-form"""),
         ("Pages/Drivers/DriversPage.razor", "SaveAsync", "_saving", @"form=""driver-form"""),
         ("Pages/Accounts/ProfilePage.razor", "SaveProfileAsync", "_savingProfile", "dt-profile-save"),

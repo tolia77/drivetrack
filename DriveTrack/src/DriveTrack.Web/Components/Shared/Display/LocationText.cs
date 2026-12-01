@@ -21,8 +21,12 @@ internal static class LocationText
             return location.Address;
         }
 
-        return location.Point.Latitude.ToString(CoordinateFormat, CultureInfo.InvariantCulture)
-            + Separator
-            + location.Point.Longitude.ToString(CoordinateFormat, CultureInfo.InvariantCulture);
+        return Describe(location.Point);
     }
+
+    // A bare point: what a picker holds before anything names the place.
+    internal static string Describe(MapLocation point) =>
+        point.Latitude.ToString(CoordinateFormat, CultureInfo.InvariantCulture)
+            + Separator
+            + point.Longitude.ToString(CoordinateFormat, CultureInfo.InvariantCulture);
 }

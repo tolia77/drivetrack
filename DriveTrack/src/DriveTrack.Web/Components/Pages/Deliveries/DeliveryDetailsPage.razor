@@ -1,6 +1,6 @@
 @page "/deliveries/{Id:int}"
-@* Read-only: everything about one delivery. Edit, the timeline (status and notes) and delete open the
-   existing dialogs from the header; nothing on the page itself is editable.
+@* Read-only: everything about one delivery. Edit leads to its own page; the timeline (status and notes)
+   and delete open dialogs from the header; nothing on the page itself is editable.
    Roles on [Authorize] only route a wrong role to /access-denied; IAccessGuard in the service decides.
    Independent @@if blocks, not else: the localization scan reads a markup-level else as text. *@
 @attribute [Authorize(Roles = "Dispatcher,Admin")]
@@ -41,9 +41,9 @@
             </div>
 
             <div class="dt-delivery-details__actions">
-                <button type="button" class="btn btn-secondary dt-delivery-edit" @onclick="OpenEditAsync">
+                <a class="btn btn-secondary dt-delivery-edit" href="@EditAddress">
                     <Icon Name="IconName.Edit" />@Localizer["Edit"]
-                </button>
+                </a>
                 <button type="button" class="btn btn-outline-secondary dt-delivery-timeline" @onclick="OpenTimeline">
                     <Icon Name="IconName.Timeline" />@Localizer["Timeline"]
                 </button>
@@ -223,11 +223,6 @@
     }
 </div>
 
-@if (_delivery is not null)
-{
-    <DeliveryFormDialog @ref="_formDialog" OnSaved="LoadAsync" />
-}
-
 @* Built only when opened and dropped on close, so each open is a fresh read. *@
 @if (_timelineOpen && _delivery is { } open)
 {
@@ -262,11 +257,7 @@
     // Which delivery the page last read, so a re-render with the same id does not read again.
     private int? _loaded;
 
-    private DeliveryFormDialog? _formDialog;
     private DtConfirmDialog? _deleteDialog;
-
-    // The hosted form, so a test can drive its save; the page itself reaches it only through the Edit action.
-    internal DeliveryFormDialog? FormDialog => _formDialog;
 
     [Parameter]
     public int Id { get; set; }
@@ -305,7 +296,7 @@
         await LoadAsync();
     }
 
-    // Also the hook after an edit or a status change: the page shows the new values without a reload.
+    // Also the hook after a status change: the page shows the new values without a reload.
     protected async Task LoadAsync()
     {
         // The first read shows the loading line; a refresh keeps the cards on screen until it lands.
@@ -422,13 +413,8 @@
     private static string Notes(DeliverySummary delivery) =>
         string.IsNullOrWhiteSpace(delivery.DeliveryNotes) ? CellText.NoValue : delivery.DeliveryNotes;
 
-    protected async Task OpenEditAsync()
-    {
-        if (_delivery is { } delivery && _formDialog is not null)
-        {
-            await _formDialog.OpenEditAsync(delivery);
-        }
-    }
+    // Relative, like every href in the shell: the base element resolves it.
+    private string EditAddress => "deliveries/" + Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/edit";
 
     protected void OpenTimeline() => _timelineOpen = true;
 

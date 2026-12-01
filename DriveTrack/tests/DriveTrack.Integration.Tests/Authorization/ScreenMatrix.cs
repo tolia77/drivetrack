@@ -39,6 +39,8 @@ internal static class ScreenMatrix
         // A template cannot be requested; the probe is a concrete id. It need not exist: the router decides
         // before the page reads anything, and an unknown id is the page's own banner, still a 200.
         Router("/deliveries/{Id:int}", UserRole.Dispatcher, UserRole.Admin) with { Probe = "/deliveries/1" },
+        Router("/deliveries/new", UserRole.Dispatcher, UserRole.Admin),
+        Router("/deliveries/{Id:int}/edit", UserRole.Dispatcher, UserRole.Admin) with { Probe = "/deliveries/1/edit" },
         Router("/drivers", UserRole.Dispatcher, UserRole.Admin),
         Router("/vehicles", UserRole.Dispatcher, UserRole.Admin),
         Router("/shifts", UserRole.Dispatcher, UserRole.Admin),

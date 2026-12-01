@@ -286,6 +286,9 @@
   <data name="Save" xml:space="preserve">
     <value>Зберегти</value>
   </data>
+  <data name="SaveChanges" xml:space="preserve">
+    <value>Зберегти зміни</value>
+  </data>
   <data name="EditClientTitle" xml:space="preserve">
     <value>Редагування клієнта</value>
   </data>
@@ -472,9 +475,6 @@
   <data name="MyDeliveriesEmptyClient" xml:space="preserve">
     <value>У вас ще немає жодної доставки.</value>
   </data>
-  <data name="DeliveryForm" xml:space="preserve">
-    <value>Картка доставки</value>
-  </data>
   <data name="Driver" xml:space="preserve">
     <value>Водій</value>
   </data>
@@ -528,6 +528,9 @@
   </data>
   <data name="WindowLatestAt" xml:space="preserve">
     <value>Прибути не пізніше</value>
+  </data>
+  <data name="DeliveryWindowHint" xml:space="preserve">
+    <value>Необов’язково: коли водій може прибути.</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>Стан</value>
@@ -589,6 +592,12 @@
   </data>
   <data name="DeliveryDetailsTitle" xml:space="preserve">
     <value>Доставка №{0}</value>
+  </data>
+  <data name="DeliveryNewTitle" xml:space="preserve">
+    <value>Нова доставка</value>
+  </data>
+  <data name="DeliveryEditTitle" xml:space="preserve">
+    <value>Редагування доставки №{0}</value>
   </data>
   <data name="Route" xml:space="preserve">
     <value>Маршрут</value>
@@ -667,8 +676,11 @@
   <data name="AddressSearchEmpty" xml:space="preserve">
     <value>За цим запитом нічого не знайдено.</value>
   </data>
+  <data name="AddressPointChosen" xml:space="preserve">
+    <value>Точку вибрано: {0}</value>
+  </data>
   <!-- The client's own request, offered on /my-deliveries and nowhere else. Three
-       keys rather than reusing "Create" and "DeliveryForm": those two label dispatch's board, where
+       keys rather than reusing "CreateDelivery" and "DeliveryNewTitle": those two label dispatch's create page, where
        the same words mean a delivery opened on somebody else's behalf with a driver already chosen.
        A client asks for one, which is a different sentence. -->
   <data name="RequestDeliveryAction" xml:space="preserve">

@@ -1,0 +1,431 @@
+@page "/deliveries/new"
+@page "/deliveries/{Id:int}/edit"
+@* The dispatcher's create and edit form, one component behind both routes: no Id creates, an Id edits.
+   Reached from the board's Create and the details page's Edit; a committed write lands on the
+   delivery's details page. Cancel and the back link go to the board from create, to the delivery from edit.
+   Roles on [Authorize] only route a wrong role to /access-denied; IAccessGuard in the service decides.
+   Independent @@if blocks, not else: the localization scan reads a markup-level else as text. *@
+@attribute [Authorize(Roles = "Dispatcher,Admin")]
+@inject IDeliveryService Dispatch
+@inject IDriverService DriverRoster
+@inject IVehicleService VehicleFleet
+@inject IClientAdministrationService ClientRoster
+@inject ICurrentUser Caller
+@inject NavigationManager Navigation
+@inject IStringLocalizer<UiText> Localizer
+@inherits CircuitScopedComponent
+
+<PageTitle>@PageName</PageTitle>
+
+<div class="dt-delivery-editor">
+    <a class="dt-delivery-back" href="@BackAddress">
+        <Icon Name="IconName.Back" />@Localizer["DeliveryBack"]
+    </a>
+
+    @if (_ready)
+    {
+        <h1 class="dt-type-h1 dt-delivery-editor__title">
+            <Icon Name="IconName.Deliveries" />@PageName
+        </h1>
+    }
+
+    @* One banner for the read and the write; the pickers' searches keep their own. *@
+    <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
+
+    @if (_loading)
+    {
+        <p class="dt-delivery-editor__loading" role="status">@Localizer["Loading"]</p>
+    }
+
+    @if (_ready)
+    {
+        @* The address searches sit outside <EditForm> on purpose: inside it, Enter would submit the form,
+           and `@@onkeydown:preventDefault` cannot be made conditional on the key. *@
+        <DtCard Title="@Localizer["Route"]" Icon="IconName.Location" Class="dt-delivery-editor-route-card">
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <DtLocationPicker Prefix="pickup"
+                                      Label="@Localizer["Pickup"]"
+                                      Field="Pickup"
+                                      Search="_form.PickupSearch"
+                                      Value="_form.Pickup"
+                                      ValueChanged="PickPickup"
+                                      Failures="_failures" />
+                </div>
+                <div class="col-lg-6">
+                    <DtLocationPicker Prefix="dropoff"
+                                      Label="@Localizer["Dropoff"]"
+                                      Field="Dropoff"
+                                      Search="_form.DropoffSearch"
+                                      Value="_form.Dropoff"
+                                      ValueChanged="PickDropoff"
+                                      Failures="_failures" />
+                </div>
+            </div>
+        </DtCard>
+
+        <EditForm id="delivery-form" Model="_form" OnValidSubmit="SaveAsync">
+            @* A cleared number or date field leaves a parse failure that silently blocks OnValidSubmit; this shows it.
+               ValidationSummary rather than ValidationMessage: a For lambda in an attribute breaks the localization scan. *@
+            <ValidationSummary />
+
+            @* Package on the wide side; people and schedule beside it. *@
+            <div class="dt-delivery-editor__grid">
+                <DtCard Title="@Localizer["Package"]" Icon="IconName.Deliveries" Class="dt-delivery-editor-package-card">
+                    <div class="dt-cols mb-4">
+                        <div>
+                            <label class="form-label" for="delivery-details">@Localizer["PackageDetails"]</label>
+                            <InputText id="delivery-details" class="form-control" @bind-Value="_form.PackageDetails" />
+                            <DtFieldError Field="PackageDetails" Failures="_failures" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="delivery-weight">@Localizer["PackageWeightKg"]</label>
+                            @* No {0}: the framework fills it with the CLR property name. *@
+                            <InputNumber id="delivery-weight" class="form-control"
+                                         ParsingErrorMessage="@Localizer["NumberParseError"]"
+                                         @bind-Value="_form.PackageWeightKg" />
+                            <DtFieldError Field="PackageWeightKg" Failures="_failures" />
+                            <div class="form-text">@Localizer["VehicleCapacityHint"] @CapacityText</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label" for="delivery-notes">@Localizer["DeliveryNotes"]</label>
+                        <InputTextArea id="delivery-notes" class="form-control" @bind-Value="_form.DeliveryNotes" />
+                        <DtFieldError Field="DeliveryNotes" Failures="_failures" />
+                    </div>
+                </DtCard>
+
+                <div class="dt-delivery-editor__column">
+                    @* The empty choice is how an edit unassigns (sent as a present null). *@
+                    <DtCard Title="@Localizer["People"]" Icon="IconName.Clients" Class="dt-delivery-editor-people-card">
+                        <div class="mb-4">
+                            <label class="form-label" for="delivery-driver">@Localizer["Driver"]</label>
+                            <DtSelect Id="delivery-driver" @bind-Value="_form.DriverId">
+                                <option value="">@Localizer["NoDriver"]</option>
+                                @* Built in C#: an <option> may only hold text. *@
+                                @foreach (var driver in _drivers)
+                                {
+                                    <option value="@driver.Id.Value">@DriverOption(driver)</option>
+                                }
+                            </DtSelect>
+                        </div>
+                        <div>
+                            <label class="form-label" for="delivery-client">@Localizer["Client"]</label>
+                            <DtSelect Id="delivery-client" @bind-Value="_form.ClientId">
+                                <option value="">@Localizer["NoClient"]</option>
+                                @foreach (var client in _clients)
+                                {
+                                    <option value="@client.ClientId.Value">@client.FirstName @client.LastName</option>
+                                }
+                            </DtSelect>
+                        </div>
+                    </DtCard>
+
+                    <DtCard Title="@Localizer["Schedule"]" Icon="IconName.Shifts" Class="dt-delivery-editor-schedule-card">
+                        <div class="mb-4">
+                            <label class="form-label" for="delivery-window-earliest">@Localizer["WindowEarliestAt"]</label>
+                            <InputDate id="delivery-window-earliest" class="form-control"
+                                       Type="InputDateType.DateTimeLocal"
+                                       ParsingErrorMessage="@Localizer["DateParseError"]"
+                                       @bind-Value="_form.WindowEarliestAt" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="delivery-window-latest">@Localizer["WindowLatestAt"]</label>
+                            <InputDate id="delivery-window-latest" class="form-control"
+                                       Type="InputDateType.DateTimeLocal"
+                                       ParsingErrorMessage="@Localizer["DateParseError"]"
+                                       @bind-Value="_form.WindowLatestAt" />
+                            <DtFieldError Field="WindowLatestAt" Failures="_failures" />
+                            <div class="form-text">@Localizer["DeliveryWindowHint"]</div>
+                        </div>
+                    </DtCard>
+                </div>
+            </div>
+        </EditForm>
+
+        @* Outside the form and tied to it by form=: the bar stays in view while the cards scroll under it. *@
+        <div class="dt-delivery-editor__actions">
+            <a class="btn btn-outline-secondary dt-delivery-cancel" href="@BackAddress">
+                <Icon Name="IconName.Close" />@Localizer["Cancel"]
+            </a>
+            @* Disabled while saving: nothing downstream dedupes a second create. *@
+            <button type="submit" form="delivery-form" class="dt-delivery-save @SaveVariant" disabled="@_saving">
+                @if (_form.Id is null)
+                {
+                    <Icon Name="IconName.Create" />@Localizer["CreateDelivery"]
+                }
+                @if (_form.Id is not null)
+                {
+                    <Icon Name="IconName.Confirm" />@Localizer["SaveChanges"]
+                }
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private const string InlineFields = "Pickup,Dropoff,PackageDetails,PackageWeightKg,DeliveryNotes,WindowLatestAt";
+
+    private IReadOnlyList<DriverSummary> _drivers = [];
+    private IReadOnlyList<ClientAccount> _clients = [];
+    private IReadOnlyList<VehicleSummary> _vehicles = [];
+
+    // Not the address boxes': each keeps its own, so a successful search cannot clear a save refusal.
+    private IReadOnlyList<ScreenFailure> _failures = [];
+
+    private DeliveryForm _form = new();
+
+    private bool _loading = true;
+
+    // Whether the form has what it needs to show: the rosters, and on an edit the delivery itself.
+    private bool _ready;
+
+    private bool _saving;
+
+    // Which address the page last read for, so a re-render with the same one does not read again.
+    private bool _loaded;
+    private int? _loadedId;
+
+    // Absent on /deliveries/new.
+    [Parameter]
+    public int? Id { get; set; }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        // The router keeps this instance when the address moves between the two routes, and a route that
+        // carries no Id leaves the parameter alone: cleared first, so /deliveries/new never edits the last one.
+        Id = null;
+
+        return base.SetParametersAsync(parameters);
+    }
+
+    private string PageName => Id is { } id
+        ? string.Format(System.Globalization.CultureInfo.CurrentCulture, Localizer["DeliveryEditTitle"].Value, id)
+        : Localizer["DeliveryNewTitle"].Value;
+
+    // Relative, like every href in the shell: the base element resolves it. Create came from the board,
+    // an edit from the delivery's own page.
+    private string BackAddress => Id is { } id ? DetailsAddress(id) : "deliveries";
+
+    internal static string DetailsAddress(int id) =>
+        "deliveries/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    // A property rather than a ternary in the attribute, for the localization scan.
+    private string SaveVariant => _form.Id is null
+        ? "btn btn-primary"
+        : "btn btn-secondary";
+
+    // Null with no driver or no vehicle, which the capacity check deliberately leaves unchecked.
+    private decimal? SelectedCapacityKg => CapacityOf(_drivers, _vehicles, _form.DriverId);
+
+    internal static decimal? CapacityOf(
+        IReadOnlyList<DriverSummary> drivers,
+        IReadOnlyList<VehicleSummary> vehicles,
+        int? driverId)
+    {
+        ArgumentNullException.ThrowIfNull(drivers);
+        ArgumentNullException.ThrowIfNull(vehicles);
+
+        var driver = drivers.FirstOrDefault(candidate => candidate.Id.Value == driverId);
+
+        if (driver?.VehicleId is not { } vehicleId)
+        {
+            return null;
+        }
+
+        return vehicles.FirstOrDefault(vehicle => vehicle.Id == vehicleId)?.CapacityKg;
+    }
+
+    private string CapacityText => SelectedCapacityKg is { } capacity
+        ? capacity.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
+        : CellText.NoValue;
+
+    protected override void OnInitialized()
+    {
+        // The circuit outlives the request, so the cookie may be gone; raising the code routes it through the session-expiry boundary.
+        if (!Caller.IsAuthenticated)
+        {
+            throw new ForbiddenException(
+                ErrorCode.AUTH_UNAUTHENTICATED,
+                "The circuit has no authenticated caller: the session cookie is gone.");
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded && _loadedId == Id)
+        {
+            return;
+        }
+
+        _loaded = true;
+        _loadedId = Id;
+
+        await LoadAsync();
+    }
+
+    // An unknown id shows the refusal and the way back, and no form: there is nothing to edit.
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _ready = false;
+        _failures = [];
+        _form = new DeliveryForm();
+
+        try
+        {
+            var form = Id is { } id
+                ? Prefilled(await Dispatch.GetAsync(id, CircuitToken))
+                : new DeliveryForm();
+
+            // Unpaged: a picker capped at one page would make later entries unselectable.
+            _drivers = await DriverRoster.ListAllAsync(CircuitToken);
+            _clients = await ClientRoster.ListAllAsync(CircuitToken);
+            _vehicles = await VehicleFleet.ListAllAsync(CircuitToken);
+
+            _form = form;
+            _ready = true;
+        }
+        catch (DriveTrackException failure)
+        {
+            _failures = FailureKeys.For(failure);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // The window is stored as an instant and edited on the wall clock, so it is shown in local time.
+    // Local is the server's zone: Blazor Server's ToLocalTime resolves against the host.
+    private static DeliveryForm Prefilled(DeliverySummary delivery) =>
+        new()
+        {
+            Id = delivery.Id,
+            Pickup = delivery.Pickup.Point,
+            Dropoff = delivery.Dropoff.Point,
+            PackageDetails = delivery.PackageDetails,
+            PackageWeightKg = delivery.PackageWeightKg,
+            DeliveryNotes = delivery.DeliveryNotes,
+            WindowEarliestAt = delivery.WindowEarliestAt?.ToLocalTime(),
+            WindowLatestAt = delivery.WindowLatestAt?.ToLocalTime(),
+            DriverId = delivery.Driver?.Id,
+            ClientId = delivery.Client?.Id,
+        };
+
+    // Off-duty drivers are flagged, not removed: dispatch assigns ahead of shifts. An unreviewed driver shows no value, never 0.
+    // ShiftOpen/ShiftClosed describe the driver now; ShiftRunning/ShiftFinished describe a shift. Do not merge the pairs.
+    private string DriverOption(DriverSummary driver) =>
+        driver.FirstName + " " + driver.LastName + " — "
+            + (driver.Rating is { } average ? ReviewViews.Format(average) : Localizer["NoRating"])
+            + " — " + (driver.OnDuty ? Localizer["ShiftOpen"] : Localizer["ShiftClosed"]);
+
+    private void PickPickup(MapLocation picked) => _form.Pickup = picked;
+
+    private void PickDropoff(MapLocation picked) => _form.Dropoff = picked;
+
+    // Internal so a test can drive the save; the form submits it in the app.
+    internal async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+
+        DeliverySummary saved;
+
+        try
+        {
+            saved = await WriteAsync();
+
+            _failures = [];
+        }
+        catch (DriveTrackException failure)
+        {
+            // The page stays as it is, typed values included; the refusal shows in the banner or under its field.
+            _failures = FailureKeys.For(failure);
+
+            return;
+        }
+        finally
+        {
+            _saving = false;
+        }
+
+        // Outside the try: the write has committed, so whatever follows must not read as a refused save.
+        Navigation.NavigateTo(DetailsAddress(saved.Id));
+    }
+
+    private Task<DeliverySummary> WriteAsync()
+    {
+        if (_form.Id is { } deliveryId)
+        {
+            // Every field present: this form edits the whole card; an empty driver box must arrive as a present null.
+            return Dispatch.UpdateAsync(
+                deliveryId,
+                new UpdateDeliveryCommand(
+                    Optional<LocationInput>.Present(Coordinates(_form.Pickup)),
+                    Optional<LocationInput>.Present(Coordinates(_form.Dropoff)),
+                    Optional<string>.Present(_form.PackageDetails),
+                    Optional<decimal>.Present(_form.PackageWeightKg),
+                    Optional<string?>.Present(_form.DeliveryNotes),
+                    Optional<DateTimeOffset?>.Present(_form.WindowEarliestAt),
+                    Optional<DateTimeOffset?>.Present(_form.WindowLatestAt),
+                    Optional<int?>.Present(_form.DriverId),
+                    Optional<int?>.Present(_form.ClientId)),
+                CircuitToken);
+        }
+
+        return Dispatch.CreateAsync(
+            new CreateDeliveryCommand(
+                Coordinates(_form.Pickup),
+                Coordinates(_form.Dropoff),
+                _form.PackageDetails,
+                _form.PackageWeightKg,
+                _form.DeliveryNotes,
+                _form.WindowEarliestAt,
+                _form.WindowLatestAt,
+                _form.DriverId,
+                _form.ClientId),
+            CircuitToken);
+    }
+
+    private static LocationInput? Coordinates(MapLocation? point) =>
+        point is { } value ? new LocationInput(value.Latitude, value.Longitude) : null;
+
+    internal sealed class DeliveryForm
+    {
+        public int? Id { get; set; }
+
+        public MapLocation? Pickup { get; set; }
+
+        public MapLocation? Dropoff { get; set; }
+
+        public PlaceSearch PickupSearch { get; }
+
+        public PlaceSearch DropoffSearch { get; }
+
+        public DeliveryForm()
+        {
+            PickupSearch = new PlaceSearch(point => Pickup = point);
+            DropoffSearch = new PlaceSearch(point => Dropoff = point);
+        }
+
+        public string? PackageDetails { get; set; }
+
+        public decimal PackageWeightKg { get; set; }
+
+        public string? DeliveryNotes { get; set; }
+
+        public DateTimeOffset? WindowEarliestAt { get; set; }
+
+        public DateTimeOffset? WindowLatestAt { get; set; }
+
+        public int? DriverId { get; set; }
+
+        public int? ClientId { get; set; }
+    }
+}

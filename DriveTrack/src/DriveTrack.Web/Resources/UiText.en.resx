@@ -283,6 +283,9 @@
   <data name="Save" xml:space="preserve">
     <value>Save</value>
   </data>
+  <data name="SaveChanges" xml:space="preserve">
+    <value>Save changes</value>
+  </data>
   <data name="EditClientTitle" xml:space="preserve">
     <value>Editing a client</value>
   </data>
@@ -467,9 +470,6 @@
   <data name="MyDeliveriesEmptyClient" xml:space="preserve">
     <value>You have no deliveries yet.</value>
   </data>
-  <data name="DeliveryForm" xml:space="preserve">
-    <value>Delivery record</value>
-  </data>
   <data name="Driver" xml:space="preserve">
     <value>Driver</value>
   </data>
@@ -517,6 +517,9 @@
   </data>
   <data name="WindowLatestAt" xml:space="preserve">
     <value>Arrive no later than</value>
+  </data>
+  <data name="DeliveryWindowHint" xml:space="preserve">
+    <value>Optional: when the driver may arrive.</value>
   </data>
   <data name="Status" xml:space="preserve">
     <value>Status</value>
@@ -575,6 +578,12 @@
   </data>
   <data name="DeliveryDetailsTitle" xml:space="preserve">
     <value>Delivery #{0}</value>
+  </data>
+  <data name="DeliveryNewTitle" xml:space="preserve">
+    <value>New delivery</value>
+  </data>
+  <data name="DeliveryEditTitle" xml:space="preserve">
+    <value>Edit delivery #{0}</value>
   </data>
   <data name="Route" xml:space="preserve">
     <value>Route</value>
@@ -644,6 +653,9 @@
   </data>
   <data name="AddressSearchEmpty" xml:space="preserve">
     <value>Nothing was found for this query.</value>
+  </data>
+  <data name="AddressPointChosen" xml:space="preserve">
+    <value>Point chosen: {0}</value>
   </data>
   <data name="RequestDeliveryAction" xml:space="preserve">
     <value>Request a delivery</value>

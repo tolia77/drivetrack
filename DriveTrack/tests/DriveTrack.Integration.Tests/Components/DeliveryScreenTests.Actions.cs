@@ -22,7 +22,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormPage.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;

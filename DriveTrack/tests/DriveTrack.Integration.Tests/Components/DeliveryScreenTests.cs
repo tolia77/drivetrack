@@ -23,7 +23,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormPage.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -36,6 +36,11 @@ public partial class DeliveryScreenTests
     private static readonly Regex HeaderCell = new(
         @"<th\b[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(5));
+
+    private static readonly Regex PickerRow = new(
+        @"class=""row g-4\b[^""]*""",
+        RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
     private static readonly Regex Column = new(
@@ -149,6 +154,19 @@ public partial class DeliveryScreenTests
             });
 
     internal static Task<string> RenderBoardAsync() => RenderDeliveriesAsync(UserRole.Dispatcher);
+
+    // The create page, or with an id the edit page of the stub's first row.
+    private static Task<string> RenderFormAsync(int? id = null) =>
+        ComponentRenderer.RenderAsync<DeliveryFormPage>(
+            id is { } value ? new Dictionary<string, object?> { ["Id"] = value } : null,
+            services =>
+            {
+                services.AddSingleton<ICurrentUser>(new StubCaller(UserRole.Dispatcher));
+                services.AddSingleton<IDeliveryService>(new StubDeliveryService());
+                services.AddSingleton<IDriverService>(new StubDriverService());
+                services.AddSingleton<IVehicleService>(new StubVehicleService());
+                services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
+            });
 
     // The details page of the stub's first row: pending, so no proof service is needed.
     private static Task<string> RenderDetailsAsync(UserRole role) =>
@@ -328,11 +346,6 @@ public partial class DeliveryScreenTests
 
         public List<ListDeliveriesQuery> AskedMine { get; } = [];
 
-        // Refuses a create, as the service does a form it will not accept.
-        public bool RefuseWrites { get; init; }
-
-        public int Created { get; private set; }
-
         public Task<Paged<DeliverySummary>> ListAsync(
             ListDeliveriesQuery query,
             CancellationToken cancellationToken)
@@ -367,18 +380,8 @@ public partial class DeliveryScreenTests
 
         public Task<DeliverySummary> CreateAsync(
             CreateDeliveryCommand command,
-            CancellationToken cancellationToken)
-        {
-            if (RefuseWrites)
-            {
-                return Task.FromException<DeliverySummary>(
-                    new ForbiddenException(ErrorCode.AUTH_FORBIDDEN, "refused"));
-            }
-
-            Created++;
-
-            return Task.FromResult(Board[0]);
-        }
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Create has its own page.");
 
         public Task<AssignedDeliverySummary> RequestAsync(
             RequestDeliveryCommand command,
@@ -553,8 +556,6 @@ public partial class DeliveryScreenTests
         public static ProbeBoard? Last { get; private set; }
 
         public Task SortAsync(DeliverySort column) => SortByAsync(column);
-
-        public Task SaveFormAsync() => FormDialog!.SaveAsync();
 
         protected override void OnInitialized()
         {

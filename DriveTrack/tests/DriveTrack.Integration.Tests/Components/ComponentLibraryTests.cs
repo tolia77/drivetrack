@@ -30,7 +30,7 @@ public class ComponentLibraryTests
     {
         { "Pages/Vehicles/VehiclesPage.razor", "dt-vehicle-save", "_form.Id is null" },
         { "Pages/Drivers/DriversPage.razor", "dt-driver-save", "_form.Id is null" },
-        { "Pages/Deliveries/DeliveryFormDialog.razor", "dt-delivery-save", "_form.Id is null" },
+        { "Pages/Deliveries/DeliveryFormPage.razor", "dt-delivery-save", "_form.Id is null" },
         { "Pages/Shifts/ShiftsPage.razor", "dt-shift-save", "_form.Id is null" },
         { "Pages/Reviews/ReviewsPage.razor", "dt-review-save", "_editingId is null" },
     };

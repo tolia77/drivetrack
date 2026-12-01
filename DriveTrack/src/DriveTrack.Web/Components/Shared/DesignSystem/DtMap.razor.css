@@ -8,6 +8,9 @@
     border-radius: var(--dt-radius-md);
     overflow: hidden;
     background-color: var(--dt-surface-sunken);
+    /* Its own stacking context: Leaflet gives its panes and controls z-indexes of 400 to 1000, which would
+       otherwise compete with the page's (a picker's match list lies over this map). */
+    isolation: isolate;
 }
 
 /* An attribute, not a dt-map-* class: tests count maps by the dt-map substring. */

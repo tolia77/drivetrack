@@ -16,9 +16,10 @@
         <Icon Name="IconName.Deliveries" />@Localizer["DeliveriesTitle"]
     </h1>
 
-    <button type="button" class="btn btn-primary dt-delivery-create" @onclick="OpenCreateAsync">
+    @* Relative, like every href in the shell: the base element resolves it. *@
+    <a class="btn btn-primary dt-delivery-create" href="deliveries/new">
         <Icon Name="IconName.Create" />@Localizer["CreateDelivery"]
-    </button>
+    </a>
 </div>
 
 @* A form for its role and accessible name; nothing is posted, so submission is prevented. *@
@@ -207,8 +208,6 @@
     </DtDataTable>
 </div>
 
-<DeliveryFormDialog @ref="_formDialog" OnSaved="LoadAsync" />
-
 @code {
 
     private DeliveryFilter _filter = new();
@@ -353,9 +352,6 @@
         Localizer["DeliveryDetailsTitle"].Value,
         delivery.Id);
 
-    // The hosted form, so a test can drive its save; the board itself reaches it only through Create.
-    internal DeliveryFormDialog? FormDialog => _formDialog;
-
     // Relative, like every href in the shell: the base element resolves it.
     internal static string DetailsAddress(DeliverySummary delivery)
     {
@@ -389,16 +385,6 @@
 
         return MoveAsync(Filtered(), replace: false);
     }
-
-    private async Task OpenCreateAsync()
-    {
-        if (_formDialog is not null)
-        {
-            await _formDialog.OpenCreateAsync();
-        }
-    }
-
-    private DeliveryFormDialog? _formDialog;
 
     internal sealed class DeliveryFilter
     {

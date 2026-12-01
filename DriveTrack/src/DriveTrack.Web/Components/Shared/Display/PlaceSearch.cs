@@ -58,6 +58,13 @@ public sealed class PlaceSearch(Action<MapLocation> assign)
         // DtMap re-centres when its Value changes, so the map follows the chosen address.
         assign(match.Point);
 
+        Dismiss();
+    }
+
+    // Closes the match list without choosing: the list lies over the map, so wanting none of it must
+    // not leave the map covered. A refusal stays, since it is about the query, not the list.
+    public void Dismiss()
+    {
         Matches = [];
         HasSearched = false;
     }

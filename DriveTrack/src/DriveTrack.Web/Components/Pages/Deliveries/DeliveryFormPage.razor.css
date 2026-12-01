@@ -1,0 +1,84 @@
+/* Everything below is markup this page writes itself, card contents and the form's contents included
+   (a DtCard's or an EditForm's ChildContent carries the page's scope). The card chrome, the pickers and
+   the <form> element itself are other components' markup. The breakpoint is written out: media queries
+   cannot read Sass variables or custom properties. */
+
+.dt-delivery-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-4);
+}
+
+.dt-delivery-back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dt-space-1);
+    width: fit-content;
+    color: var(--dt-brand);
+    font-size: var(--dt-label-font-size);
+    line-height: var(--dt-label-line-height);
+    font-weight: var(--dt-label-font-weight);
+    text-decoration: none;
+}
+
+/* Pointer devices only: on a touch screen `:hover` sticks to whatever was last tapped. */
+@media (hover: hover) {
+    .dt-delivery-back:hover {
+        text-decoration: underline;
+    }
+}
+
+.dt-delivery-editor__title {
+    display: flex;
+    align-items: center;
+    gap: var(--dt-space-2);
+    margin: 0;
+}
+
+.dt-delivery-editor__loading {
+    margin: 0;
+    color: var(--dt-ink-muted);
+}
+
+/* Package on the wide side; people and schedule beside it. */
+.dt-delivery-editor__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--dt-space-5);
+    align-items: start;
+}
+
+.dt-delivery-editor__column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-5);
+    min-width: 0;
+}
+
+/* Kept in view at the foot of the window while the cards scroll under it, so it is opaque. */
+.dt-delivery-editor__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--dt-z-sticky);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--dt-space-2);
+    padding: var(--dt-space-3) var(--dt-space-4);
+    border: var(--dt-border-width) solid var(--dt-border);
+    border-radius: var(--dt-radius-lg);
+    background-color: var(--dt-surface-card);
+    box-shadow: var(--dt-shadow-raised);
+}
+
+/* One column on a phone, in reading order: package, people, schedule. */
+@media (max-width: 640.98px) {
+    .dt-delivery-editor__grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dt-delivery-editor__actions .btn {
+        flex: 1 1 auto;
+        min-height: var(--dt-touch-target);
+    }
+}

@@ -17,7 +17,6 @@ using DriveTrack.Web.Components.Pages.Deliveries;
 using DriveTrack.Web.Components.Shared.Display;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.JSInterop;
 
 namespace DriveTrack.Integration.Tests.Components;
 
@@ -66,8 +65,7 @@ public class DeliveryDetailsScreenTests
             Card.Matches(html).Select(match => match.Groups["name"].Value).ToArray());
 
         // One map for the route: both ends handed to the one DtMap; the second is the drop-off.
-        // Counted on the page only: the edit dialog after it holds the form's two pickers.
-        Assert.Equal(1, SharedMarkup.Occurrences(Page(html), @"class=""dt-map"""));
+        Assert.Equal(1, SharedMarkup.Occurrences(html, @"class=""dt-map"""));
 
         foreach (var value in new[]
                  {
@@ -95,8 +93,10 @@ public class DeliveryDetailsScreenTests
         {
             var head = SharedMarkup.ElementWithClass(html, "div", "dt-delivery-details__actions");
 
-            Assert.Contains("dt-delivery-edit", head, StringComparison.Ordinal);
             Assert.Contains("dt-delivery-timeline", head, StringComparison.Ordinal);
+
+            // Edit is a link to the delivery's own edit page, not a dialog.
+            Assert.Matches(@"<a\b[^>]*class=""[^""]*\bdt-delivery-edit\b[^""]*""[^>]*href=""deliveries/7/edit""", head);
         }
 
         Assert.DoesNotContain("dt-delivery-delete", dispatcher, StringComparison.Ordinal);
@@ -105,12 +105,14 @@ public class DeliveryDetailsScreenTests
         Assert.Contains("dt-delivery-delete", admin, StringComparison.Ordinal);
         Assert.Contains("dt-confirm-accept", admin, StringComparison.Ordinal);
 
-        // Nothing on the page itself is editable: the only form is the edit dialog's.
-        var page = dispatcher[..dispatcher.IndexOf("<dialog", StringComparison.Ordinal)];
-
-        Assert.DoesNotContain("<input", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("<textarea", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("<select", page, StringComparison.Ordinal);
+        // Nothing here is editable, dialogs included: the edit form lives on its own page.
+        foreach (var html in new[] { dispatcher, admin })
+        {
+            Assert.DoesNotContain("<input", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<textarea", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("<select", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("delivery-form", html, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -247,49 +249,6 @@ public class DeliveryDetailsScreenTests
         Assert.Contains("dt-delivery-route-card", html, StringComparison.Ordinal);
         Assert.Contains("Одна палета", html, StringComparison.Ordinal);
         Assert.Contains("dt-timeline-list", html, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Edit_opens_the_form_filled_with_the_delivery()
-    {
-        var service = new StubDeliveryService(Delivery());
-
-        var html = await ComponentRenderer.RenderThenAsync<ProbeDetails>(
-            services => Register(services, service, UserRole.Dispatcher, scripted: true),
-            _ => ProbeDetails.Last!.EditAsync(),
-            parameters: new Dictionary<string, object?> { ["Id"] = 7 });
-
-        Assert.Matches(@"<input\b[^>]*id=""delivery-details""[^>]*value=""Одна палета""", html);
-        Assert.Matches(@"<input\b[^>]*id=""delivery-weight""[^>]*value=""12.5""", html);
-        Assert.Matches(@"<textarea\b[^>]*id=""delivery-notes""[^>]*>Подзвонити</textarea>", html);
-
-        Assert.Equal("1", SelectedIn(html, "delivery-driver"));
-        Assert.Equal("2", SelectedIn(html, "delivery-client"));
-    }
-
-    [Fact]
-    public async Task A_saved_edit_makes_the_page_read_again_and_a_refused_one_does_not()
-    {
-        var saved = new StubDeliveryService(Delivery());
-        var refused = new StubDeliveryService(Delivery()) { RefuseUpdate = true };
-
-        foreach (var service in new[] { saved, refused })
-        {
-            await ComponentRenderer.RenderThenAsync<ProbeDetails>(
-                services => Register(services, service, UserRole.Dispatcher, scripted: true),
-                async _ =>
-                {
-                    await ProbeDetails.Last!.EditAsync();
-                    await ProbeDetails.Last!.FormDialog!.SaveAsync();
-                },
-                parameters: new Dictionary<string, object?> { ["Id"] = 7 });
-        }
-
-        Assert.Equal([7], saved.Updated);
-        Assert.Equal([7, 7], saved.Asked);
-
-        Assert.Empty(refused.Updated);
-        Assert.Equal([7], refused.Asked);
     }
 
     [Fact]
@@ -435,14 +394,14 @@ public class DeliveryDetailsScreenTests
     }
 
     [Fact]
-    public async Task A_saved_edit_or_status_change_reloads_the_page_in_place()
+    public async Task A_status_change_reloads_the_page_in_place()
     {
-        // The dialogs report a committed write through the page's LoadAsync; the source pins the wiring,
-        // the probe shows a reload landing without a navigation.
+        // The timeline dialog reports a committed write through the page's LoadAsync; the source pins the
+        // wiring, the probe shows a reload landing without a navigation. An edit is saved on its own page.
         var source = SharedMarkup.ReadComponent("Pages", "Deliveries", "DeliveryDetailsPage.razor");
 
-        Assert.Contains(@"<DeliveryFormDialog @ref=""_formDialog"" OnSaved=""LoadAsync"" />", source, StringComparison.Ordinal);
         Assert.Contains(@"OnChanged=""LoadAsync""", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("DeliveryFormDialog", source, StringComparison.Ordinal);
 
         var service = new StubDeliveryService(Delivery());
         var navigation = new ComponentRenderer.RecordingNavigationManager("deliveries/7");
@@ -534,8 +493,7 @@ public class DeliveryDetailsScreenTests
         StubDeliveryService service,
         UserRole role,
         IProofOfDeliveryService? proofs = null,
-        NavigationManager? navigation = null,
-        bool scripted = false)
+        NavigationManager? navigation = null)
     {
         services.AddSingleton<ICurrentUser>(new DeliveryScreenTests.StubCaller(role));
         services.AddSingleton<IDeliveryService>(service);
@@ -550,34 +508,6 @@ public class DeliveryDetailsScreenTests
         {
             services.AddSingleton(navigation);
         }
-
-        // Opening a dialog calls into JavaScript, which the default renderer refuses.
-        if (scripted)
-        {
-            services.AddSingleton<IJSRuntime>(new NoOpJSRuntime());
-        }
-    }
-
-    // The value of the option the renderer marked selected inside the select with this id.
-    private static string SelectedIn(string html, string id)
-    {
-        var select = Regex.Match(
-            html,
-            $@"<select\b[^>]*id=""{id}""[^>]*>(?<body>.*?)</select>",
-            RegexOptions.Singleline,
-            TimeSpan.FromSeconds(5));
-
-        Assert.True(select.Success, $"No select carries id=\"{id}\".");
-
-        var option = Regex.Match(
-            select.Groups["body"].Value,
-            @"<option\b[^>]*value=""(?<value>[^""]*)""[^>]*\bselected\b",
-            RegexOptions.None,
-            TimeSpan.FromSeconds(5));
-
-        Assert.True(option.Success, $"No option is selected in #{id}.");
-
-        return option.Groups["value"].Value;
     }
 
     private static DeliverySummary Delivery(
@@ -655,8 +585,6 @@ public class DeliveryDetailsScreenTests
 
         public Task DeleteAsync() => InvokeAsync(ConfirmDeleteAsync);
 
-        public Task EditAsync() => InvokeAsync(OpenEditAsync);
-
         public Task OpenTimelineAsync() => InvokeAsync(() =>
         {
             OpenTimeline();
@@ -688,10 +616,6 @@ public class DeliveryDetailsScreenTests
         public DeliverySummary? Current { get; set; } = delivery;
 
         public bool RefuseDelete { get; init; }
-
-        public bool RefuseUpdate { get; init; }
-
-        public List<int> Updated { get; } = [];
 
         public List<int> Asked { get; } = [];
 
@@ -743,7 +667,7 @@ public class DeliveryDetailsScreenTests
             throw new NotSupportedException("The details page reads one delivery.");
 
         public Task<DeliverySummary> CreateAsync(CreateDeliveryCommand command, CancellationToken cancellationToken) =>
-            throw new NotSupportedException("Create stays on the board.");
+            throw new NotSupportedException("Create has its own page.");
 
         public Task<AssignedDeliverySummary> RequestAsync(
             RequestDeliveryCommand command,
@@ -753,18 +677,8 @@ public class DeliveryDetailsScreenTests
         public Task<DeliverySummary> UpdateAsync(
             int id,
             UpdateDeliveryCommand command,
-            CancellationToken cancellationToken)
-        {
-            if (RefuseUpdate)
-            {
-                return Task.FromException<DeliverySummary>(
-                    new ForbiddenException(ErrorCode.AUTH_FORBIDDEN, "refused"));
-            }
-
-            Updated.Add(id);
-
-            return Task.FromResult(Current!);
-        }
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException("An edit is saved on its own page.");
 
         public Task<TimelineEntryView> ChangeStatusAsync(
             int id,
@@ -823,32 +737,5 @@ public class DeliveryDetailsScreenTests
 
         public Task<ProofAssetContent> OpenAssetAsync(int assetId, CancellationToken cancellationToken) =>
             throw new NotSupportedException("Static rendering loads no image.");
-    }
-
-    /// <summary>Answers every call with nothing: a dialog's module is imported and opened, and nothing happens.</summary>
-    internal sealed class NoOpJSRuntime : IJSRuntime
-    {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
-            ValueTask.FromResult(typeof(TValue) == typeof(IJSObjectReference) ? (TValue)(object)new NoOpModule() : default!);
-
-        public ValueTask<TValue> InvokeAsync<TValue>(
-            string identifier,
-            CancellationToken cancellationToken,
-            object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
-
-        private sealed class NoOpModule : IJSObjectReference
-        {
-            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
-                ValueTask.FromResult<TValue>(default!);
-
-            public ValueTask<TValue> InvokeAsync<TValue>(
-                string identifier,
-                CancellationToken cancellationToken,
-                object?[]? args) =>
-                ValueTask.FromResult<TValue>(default!);
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
     }
 }

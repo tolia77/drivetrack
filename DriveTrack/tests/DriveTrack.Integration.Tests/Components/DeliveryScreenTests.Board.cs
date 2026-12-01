@@ -22,7 +22,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormPage.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -99,6 +99,11 @@ public partial class DeliveryScreenTests
 
         Assert.True(head.Success, "The screen has no heading row.");
         Assert.Contains("dt-delivery-create", head.Groups["body"].Value, StringComparison.Ordinal);
+
+        // Create opens its own page; the board hosts no form.
+        Assert.Matches(@"<a\b[^>]*class=""[^""]*\bdt-delivery-create\b[^""]*""[^>]*href=""deliveries/new""", head.Groups["body"].Value);
+        Assert.DoesNotContain("delivery-form", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<dialog", html, StringComparison.Ordinal);
         Assert.Contains("<h1", head.Groups["body"].Value, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-delivery-filters-reset", head.Groups["body"].Value, StringComparison.Ordinal);
     }
@@ -444,33 +449,5 @@ public partial class DeliveryScreenTests
         Assert.Contains("text-overflow: ellipsis;", rule, StringComparison.Ordinal);
         Assert.Contains("white-space: nowrap;", rule, StringComparison.Ordinal);
         Assert.Contains("overflow: hidden;", rule, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_created_delivery_makes_the_board_read_again_and_a_refused_one_does_not()
-    {
-        var saved = new StubDeliveryService();
-        var refused = new StubDeliveryService { RefuseWrites = true };
-
-        foreach (var service in new[] { saved, refused })
-        {
-            await ComponentRenderer.RenderThenAsync<ProbeBoard>(
-                services =>
-                {
-                    services.AddSupplyValueFromQueryProvider();
-                    services.AddSingleton<ICurrentUser>(new StubCaller(UserRole.Dispatcher));
-                    services.AddSingleton<IDeliveryService>(service);
-                    services.AddSingleton<IDriverService>(new StubDriverService());
-                    services.AddSingleton<IVehicleService>(new StubVehicleService());
-                    services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
-                },
-                _ => ProbeBoard.Last!.SaveFormAsync());
-        }
-
-        Assert.Equal(1, saved.Created);
-        Assert.Equal(2, saved.AskedBoard.Count);
-
-        Assert.Equal(0, refused.Created);
-        Assert.Single(refused.AskedBoard);
     }
 }

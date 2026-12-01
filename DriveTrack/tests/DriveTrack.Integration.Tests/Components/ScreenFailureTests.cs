@@ -266,11 +266,11 @@ public class ScreenFailureTests
 
         Assert.Equal(1, SharedMarkup.Occurrences(picker, @"Failures=""Search.Failures"""));
 
-        // The dispatcher's form is one component, hosted by the board (create) and the details page (edit).
-        var board = SharedMarkup.ReadComponent("Pages", "Deliveries", "DeliveryFormDialog.razor");
+        // The dispatcher's form is one page behind both routes, create and edit.
+        var form = SharedMarkup.ReadComponent("Pages", "Deliveries", "DeliveryFormPage.razor");
 
-        Assert.Equal(1, SharedMarkup.Occurrences(board, @"Search=""_form.PickupSearch"""));
-        Assert.Equal(1, SharedMarkup.Occurrences(board, @"Search=""_form.DropoffSearch"""));
+        Assert.Equal(1, SharedMarkup.Occurrences(form, @"Search=""_form.PickupSearch"""));
+        Assert.Equal(1, SharedMarkup.Occurrences(form, @"Search=""_form.DropoffSearch"""));
 
         var mine = SharedMarkup.ReadComponent("Pages", "Deliveries", "MyDeliveriesPage.razor");
 
@@ -278,10 +278,10 @@ public class ScreenFailureTests
         Assert.Equal(1, SharedMarkup.Occurrences(mine, @"Search=""_request.DropoffSearch"""));
 
         // Counted on the parsed tag, outside Razor comments, rather than as a literal substring.
-        Assert.Equal(1, BannersOver(board, "_failures"));
+        Assert.Equal(1, BannersOver(form, "_failures"));
         Assert.Equal(1, BannersOver(mine, "_failures"));
 
-        Assert.Equal(1 + FieldControls(board) + Pickers(board), Consumers(board, "_failures"));
+        Assert.Equal(1 + FieldControls(form) + Pickers(form), Consumers(form, "_failures"));
         Assert.Equal(1 + FieldControls(mine) + Pickers(mine), Consumers(mine, "_failures"));
     }
 

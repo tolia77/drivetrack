@@ -1,4 +1,19 @@
+/* The containing block of the match list, so the list hangs from the search row. */
+.dt-addr-search {
+    position: relative;
+}
+
+/* Laid over the map rather than in the flow: opening it must not move the map. DtMap isolates its own
+   stacking, so Leaflet's pane z-indexes stay inside the map; one above the sticky step, so a page's
+   sticky action bar does not cover the list near the foot of the window. */
 .dt-addr-matches {
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    z-index: calc(var(--dt-z-sticky) + 1);
+    max-height: var(--dt-map-height);
+    margin-top: var(--dt-space-1);
+    overflow-y: auto;
     box-shadow: var(--dt-shadow-raised);
 }
 
