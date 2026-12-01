@@ -9,16 +9,6 @@ using Npgsql;
 
 namespace DriveTrack.Integration.Tests.Support;
 
-/// <summary>
-/// A database of its own for one test, created on the shared PostgreSQL 18 container and
-/// dropped when the test ends.
-/// <para>
-/// Every suite that touches the schema goes through here, so each gets an isolated database
-/// produced by the real migration pipeline and the real <c>AddInfrastructure</c> registration —
-/// a test that passes against a hand-rolled context proves nothing about the schema the
-/// application actually runs on.
-/// </para>
-/// </summary>
 internal sealed class TestDatabase : IAsyncDisposable
 {
     private readonly string _adminConnectionString;
@@ -37,30 +27,18 @@ internal sealed class TestDatabase : IAsyncDisposable
         ConnectionString = connectionString;
     }
 
-    /// <summary>Connection string for this test's own database.</summary>
     public string ConnectionString { get; }
 
-    /// <summary>The context factory the container would hand a caller.</summary>
     public IDbContextFactory<AppDbContext> ContextFactory =>
         _services.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
-    /// <summary>The per-operation persistence scope factory.</summary>
     public IUnitOfWorkFactory UnitOfWorkFactory =>
         _services.GetRequiredService<IUnitOfWorkFactory>();
 
-    /// <summary>The migrator the composition root runs at start-up.</summary>
     public DatabaseMigrator Migrator => _services.GetRequiredService<DatabaseMigrator>();
 
-    /// <summary>The startup seeder the composition root runs after the migrator.</summary>
     public IdentitySeeder Seeder => _services.GetRequiredService<IdentitySeeder>();
 
-    /// <summary>
-    /// Creates an empty database and, unless told otherwise, migrates it to head.
-    /// </summary>
-    /// <param name="adminConnectionString">Connection string of the container's own database.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <param name="migrate">False leaves the database empty, so "cold start" means what it says.</param>
-    /// <param name="settings">Configuration overlaid on the defaults, for the seeder tests.</param>
     public static async Task<TestDatabase> CreateAsync(
         string adminConnectionString,
         CancellationToken cancellationToken,
@@ -93,10 +71,6 @@ internal sealed class TestDatabase : IAsyncDisposable
         return database;
     }
 
-    /// <summary>
-    /// Builds the container's real registration path, so a test exercises
-    /// <c>AddInfrastructure</c> rather than a hand-rolled context.
-    /// </summary>
     public static ServiceProvider BuildProvider(
         string connectionString,
         IReadOnlyDictionary<string, string?>? settings = null)
@@ -116,19 +90,16 @@ internal sealed class TestDatabase : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
 
-        // IdentitySeeder reads Admin:* itself, and AddInfrastructure does not register the
-        // configuration it was handed - the host normally does that.
+        // IdentitySeeder reads Admin:* itself, and AddInfrastructure does not register configuration.
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new TestHostEnvironment());
 
         return services.BuildServiceProvider();
     }
 
-    /// <summary>Opens a context on this database.</summary>
     public Task<AppDbContext> CreateContextAsync(CancellationToken cancellationToken) =>
         ContextFactory.CreateDbContextAsync(cancellationToken);
 
-    /// <summary>Opens a raw connection, for the assertions that must bypass EF entirely.</summary>
     public async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = new NpgsqlConnection(ConnectionString);
@@ -137,7 +108,6 @@ internal sealed class TestDatabase : IAsyncDisposable
         return connection;
     }
 
-    /// <summary>Runs a statement outside EF, for proving what the schema itself does.</summary>
     public async Task ExecuteAsync(string sql, CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -146,7 +116,6 @@ internal sealed class TestDatabase : IAsyncDisposable
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    /// <summary>Reads a single value outside EF.</summary>
     public async Task<object?> ScalarAsync(string sql, CancellationToken cancellationToken)
     {
         await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -158,7 +127,6 @@ internal sealed class TestDatabase : IAsyncDisposable
         return value is DBNull ? null : value;
     }
 
-    /// <summary>Whether a table of that exact name exists in the <c>public</c> schema.</summary>
     public static async Task<bool> TableExistsAsync(
         string connectionString,
         string table,
@@ -169,8 +137,7 @@ internal sealed class TestDatabase : IAsyncDisposable
 
         await using var command = connection.CreateCommand();
 
-        // Matched case-sensitively: EF creates the history table as "__EFMigrationsHistory",
-        // and an unquoted identifier lookup would fold it to lower case and miss it.
+        // Case-sensitive: EF names the history table "__EFMigrationsHistory".
         command.CommandText = """
             SELECT EXISTS (
                 SELECT 1
@@ -187,7 +154,6 @@ internal sealed class TestDatabase : IAsyncDisposable
         return result is true;
     }
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();

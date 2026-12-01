@@ -7,23 +7,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Deliveries;
 
-/// <summary>
-/// <c>GET /proof-assets/{id}</c>: the one route a stored image's bytes leave by.
-/// <para>
-/// It is the only endpoint in the product that accepts either credential, and the only one outside
-/// <c>/api</c> that answers an envelope when it refuses. Both are decisions nothing else can check.
-/// Authentication makes <c>/api/*</c> bearer-only and a Blazor circuit holds no token, so an
-/// <c>&lt;img&gt;</c> could never fetch an asset from there; and a cookie handler left on its
-/// default behaviour answers an unauthenticated image request with the HTML sign-in page at status
-/// 200, which a browser renders as a broken image and no log anywhere explains.
-/// </para>
-/// <para>
-/// The last test is the images-outside-the-row claim, and it is deliberately about the whole
-/// response rather than about one field: there is no presigned URL, no bucket name and no storage
-/// key anywhere a client can see, because the only thing that decides who may read an asset is this
-/// route asking the capability again.
-/// </para>
-/// </summary>
 public class ProofAssetRouteTests(PostgresFixture postgres)
 {
     [Fact]
@@ -44,29 +27,21 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
 
-        // These are bytes a driver uploaded under a type that driver declared, and nothing looked
-        // inside the file. Without nosniff a browser may act on what it finds rather than on what
-        // was declared, so a "PNG" that is really markup would render as markup on this
-        // application's own origin.
+        // Uploaded bytes are never inspected; nosniff stops a fake PNG rendering as markup on this origin.
         Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
 
-        // A proof photograph is personal data behind authorization: no shared cache may keep it and
-        // the browser may not store it either, or a shared machine could replay it after sign-out.
+        // Personal data: no shared cache or browser store, or a shared machine could replay it after sign-out.
         Assert.NotNull(response.Headers.CacheControl);
         Assert.True(response.Headers.CacheControl.Private);
         Assert.True(response.Headers.CacheControl.NoStore);
 
-        // The bytes that were uploaded, not a re-encoding of them and not an envelope wrapped round
-        // them: the route is a minimal-API endpoint, so no MVC filter ever sees the result.
         Assert.Equal(ProofApi.Png, await response.Content.ReadAsByteArrayAsync(cancellationToken));
     }
 
     [Fact]
     public async Task A_cookie_caller_gets_the_bytes_from_the_same_route()
     {
-        // The half a bearer-only /api cannot serve. The scheme is chosen by the credential the
-        // caller actually presented rather than by the path, which is what "accepts either scheme"
-        // has to mean for a URL a browser loads with a cookie and an API client loads with a token.
+        // The scheme is chosen by the credential presented, not the path.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -95,10 +70,7 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
     [Fact]
     public async Task An_anonymous_request_is_an_enveloped_401_and_never_a_redirect()
     {
-        // The failure the widened cookie events exist to prevent. Left on its default the handler
-        // answers 302 to /sign-in, the test client follows it, and the image request ends as 200
-        // text/html - a broken image with a successful status, which is the worst shape a failure
-        // can take.
+        // By default the cookie handler would 302 to /sign-in and the image request would end as 200 text/html.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -129,9 +101,7 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_clients_asset_is_a_non_disclosing_404()
     {
-        // The scope narrows in the query, so an asset belonging to somebody else's delivery is not
-        // found rather than refused - and an id that never existed answers identically, which is
-        // what stops the route being a way to count what the system holds.
+        // Not found for both foreign and nonexistent ids, so the route can't be used to count assets.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -168,9 +138,6 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
     [Fact]
     public async Task A_row_whose_object_the_store_no_longer_holds_is_a_404()
     {
-        // The "key missing in the store" row of the matrix. A bucket emptied out of band leaves a
-        // row naming nothing, and the honest answer to "show me this image" is that there is none -
-        // a 500 would report a defect where there is only an absence.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -195,10 +162,6 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
     [Fact]
     public async Task No_response_anywhere_carries_a_storage_key_or_an_absolute_store_url()
     {
-        // Images outside the row, as a property of the wire rather than of one DTO. A URL would
-        // move the who-may-read decision from the capability to whoever holds the link, and a
-        // storage key would let a caller address the bucket directly the moment it was ever
-        // reachable.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -217,12 +180,10 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
         Assert.DoesNotContain("X-Amz", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Signature=", body, StringComparison.OrdinalIgnoreCase);
 
-        // And the keys the store actually minted appear nowhere in what a caller is handed.
         Assert.All(store.Saved, saved =>
             Assert.DoesNotContain(saved.Key, body, StringComparison.Ordinal));
     }
 
-    /// <summary>What one arranged capture left behind.</summary>
     private sealed record Captured(
         string DispatcherToken,
         string DriverToken,
@@ -230,11 +191,6 @@ public class ProofAssetRouteTests(PostgresFixture postgres)
         int DeliveryId,
         int SignatureAssetId);
 
-    /// <summary>
-    /// A driver, a delivery of theirs and a captured proof, with the signature's asset id read back
-    /// off the view — which is the only place it is published, and deliberately the only thing about
-    /// an asset that a caller ever learns.
-    /// </summary>
     private static async Task<Captured> CaptureAsync(
         ApiFactory factory,
         HttpClient client,

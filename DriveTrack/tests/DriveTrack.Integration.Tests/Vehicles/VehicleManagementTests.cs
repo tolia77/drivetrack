@@ -12,16 +12,6 @@ using Microsoft.Extensions.Localization;
 
 namespace DriveTrack.Integration.Tests.Vehicles;
 
-/// <summary>
-/// Vehicle management over HTTP, against the real <c>Program.cs</c> pipeline.
-/// <para>
-/// The outermost surface there is, and the only one where the status, the envelope and what
-/// actually landed in the database are asserted together. The headline row is the assigned-vehicle
-/// delete: the original system let a vehicle be assigned and never released, which made an assigned
-/// vehicle permanently undeletable — so "refused, and here is the way out" is the claim, not merely
-/// "refused".
-/// </para>
-/// </summary>
 public class VehicleManagementTests(PostgresFixture postgres)
 {
     [Fact]
@@ -60,9 +50,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
             Assert.Equal(plate, data.GetProperty("licensePlate").GetString());
             Assert.Equal(1200m, data.GetProperty("capacityKg").GetDecimal());
 
-            // A vehicle has five fields. These two are read by no logic yet, which is
-            // exactly why the round trip has to be asserted: nothing else would notice them being
-            // dropped on the way in.
             Assert.Equal(42_000, data.GetProperty("mileage").GetInt32());
             Assert.Equal("2026-12-01", data.GetProperty("nextMaintenanceDate").GetString());
         }
@@ -86,9 +73,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_plate_that_differs_only_by_whitespace_or_case_is_a_conflict()
     {
-        // Unique plates. The friendly check answers FLEET_LICENSE_PLATE_IN_USE and the unique index
-        // behind it answers PERSISTENCE_UNIQUE_VIOLATION; both are 409, so either is a correct
-        // outcome and the caller cannot tell which one ran.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -109,16 +93,11 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
             var error = (await FleetApi.ReadAsync(second, cancellationToken)).GetProperty("error");
 
-            // The friendly check, specifically. Accepting the unique violation as well would
-            // let the application-level check be deleted outright with this test still green -
-            // and it is the check that produces a code a caller can act on. The index behind
-            // it is the race backstop and answers the same 409, but a plate normalized
-            // on write means the friendly answer always gets there first.
+            // Only the friendly code: accepting the index's code too would let the application check be deleted unnoticed.
             Assert.Equal(
                 nameof(ErrorCode.FLEET_LICENSE_PLATE_IN_USE),
                 error.GetProperty("code").GetString());
 
-            // Nothing about the schema reaches the client.
             var message = error.GetProperty("message").GetString() ?? string.Empty;
 
             Assert.DoesNotContain("SQLSTATE", message, StringComparison.OrdinalIgnoreCase);
@@ -127,17 +106,13 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // The plate was trimmed on the way in, and the refusals wrote nothing.
         Assert.Equal(1, await context.Vehicles.CountAsync(row => row.LicensePlate == plate, cancellationToken));
     }
 
     [Fact]
     public async Task A_plate_is_stored_normalized_so_the_unique_index_carries_the_rule()
     {
-        // A plate is a case-insensitive identifier, and the unique index on the column is not.
-        // Normalizing on write is what closes that gap without a migration - so this asserts
-        // the stored form, not merely that the request succeeded. Store it as typed and two
-        // concurrent creates differing only in case both pass the check and both commit.
+        // Plates are case-insensitive but the unique index is not, so the stored form must be normalized.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -171,9 +146,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [InlineData(true)]
     public async Task An_update_moving_a_plate_onto_another_vehicle_is_a_conflict(bool lowerCase)
     {
-        // Plate uniqueness holds on the way through an edit too. Tested because no other PUT body
-        // in this suite carries a licensePlate at all: without this the duplicate check in
-        // UpdateAsync could be deleted with nothing failing.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -205,7 +177,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // One vehicle carries it, and it is not the one the edit tried to move it to.
         Assert.Equal(
             1,
             await context.Vehicles.CountAsync(row => row.LicensePlate == takenPlate, cancellationToken));
@@ -219,8 +190,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_edit_that_leaves_the_plate_as_it_is_is_not_a_conflict_with_itself()
     {
-        // The other side of the same check: re-submitting an unchanged form is the ordinary
-        // case, and a vehicle must not collide with its own plate.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -252,9 +221,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_vehicle_a_driver_holds_is_refused_with_the_way_out_in_the_message()
     {
-        // The assigned-vehicle delete, and the defect it closes. The schema's SetNull would happily
-        // strand a driver holding nothing, so the application refuses - but only because the
-        // caller now has a way to release the assignment first.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -270,8 +236,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
         await FleetApi.AssertFailureAsync(
             refused, HttpStatusCode.Conflict, ErrorCode.FLEET_VEHICLE_IN_USE, cancellationToken);
 
-        // The message is the catalogue's, asserted against the catalogue rather than pinned as a
-        // sentence a translation pass would break.
         using (var scope = factory.Services.CreateScope())
         {
             var localizer = scope.ServiceProvider.GetRequiredService<IStringLocalizer<ErrorMessages>>();
@@ -320,8 +284,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_update_changes_only_the_fields_it_names()
     {
-        // Absent versus null over the wire: absent means unchanged. A payload naming only the
-        // capacity must not be judged as though the model were empty.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -380,8 +342,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
             Assert.True(error.GetProperty("fields").TryGetProperty("mileage", out _));
         }
 
-        // And the same rule on the way through an update, where it is the merged state that is
-        // judged rather than the payload.
         var id = await NewVehicleAsync(client, token, cancellationToken);
 
         using var edited = await FleetApi.SendAsync(
@@ -391,17 +351,13 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         var editError = (await FleetApi.ReadAsync(edited, cancellationToken)).GetProperty("error");
 
-        // Keyed by the name the caller sent, not by the CLR path through the wrapper.
         Assert.True(editError.GetProperty("fields").TryGetProperty("mileage", out _));
     }
 
     [Fact]
     public async Task A_null_for_a_field_that_cannot_hold_one_is_refused_and_the_row_is_untouched()
     {
-        // The mirror of the test below, and the reason the converter refuses rather than folding a
-        // null into default(T): mileage is not nullable on the row, so reading `null` as zero would
-        // reset an odometer on a malformed payload. The unchanged row is the claim - a 422 with the
-        // write already done would be worse than either.
+        // Mileage is not nullable, so reading null as zero would reset the odometer on a malformed payload.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -417,19 +373,14 @@ public class VehicleManagementTests(PostgresFixture postgres)
             new { mileage = (int?)null },
             cancellationToken);
 
-        // The refusal is raised inside model binding, before an action or a validator runs, and it
-        // is a DriveTrackException rather than a JsonException - so it travels past the input
-        // formatter's own catch to ApiEnvelopeMiddleware and leaves as the ordinary 422 envelope.
+        // Raised in model binding as a DriveTrackException, so it passes the input formatter's catch and leaves as a 422.
         await FleetApi.AssertFailureAsync(
             refused,
             HttpStatusCode.UnprocessableEntity,
             ErrorCode.COMMON_VALIDATION_FAILED,
             cancellationToken);
 
-        // And no field list at all. The converter cannot know which property the null belonged to,
-        // so it names none - `error.fields` keys are ones a form can attach a message to,
-        // and a key invented from the CLR type would name an input the caller does not have.
-        // Pinned so the choice stays deliberate rather than becoming an accident of the writer.
+        // No field list: the converter cannot know which property the null belonged to.
         var error = (await FleetApi.ReadAsync(refused, cancellationToken)).GetProperty("error");
 
         Assert.False(
@@ -448,9 +399,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_explicit_null_clears_the_maintenance_date_and_leaves_the_mileage_alone()
     {
-        // The one vehicle field where a present-null is a genuine clear: next_maintenance_date is
-        // nullable on the row, so "no servicing scheduled" is a state a dispatcher can choose. The
-        // mileage in the same payload is absent, so it must survive untouched.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -483,8 +431,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_update_that_empties_a_required_field_is_refused_naming_it()
     {
-        // The other side of the merge: a field the caller did send is judged, and a present null on
-        // a column that cannot be null is a 422 rather than a clear.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -506,7 +452,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         Assert.Equal(nameof(ErrorCode.COMMON_VALIDATION_FAILED), error.GetProperty("code").GetString());
 
-        // Keyed by the name the caller sent, not by the CLR path through the wrapper.
         Assert.True(error.GetProperty("fields").TryGetProperty("model", out _));
     }
 
@@ -516,7 +461,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [InlineData(0, 101)]
     public async Task Paging_outside_its_range_is_refused_before_any_query(int offset, int limit)
     {
-        // Paging's second half. The original passed skip and limit through unchecked.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -564,8 +508,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         Assert.Equal(3, all.Length);
 
-        // The ids, in order, one page at a time. Counting rows alone would stay green with the
-        // offset or the ordering dropped from the query, while every page served the same rows.
         for (var offset = 0; offset < all.Length; offset++)
         {
             using var page = await FleetApi.SendAsync(
@@ -588,8 +530,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task The_unassigned_list_excludes_a_vehicle_a_driver_holds()
     {
-        // The list that feeds the assignment control. A held vehicle offered there is a
-        // choice that can only be refused.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -635,9 +575,7 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [InlineData(UserRole.Driver)]
     public async Task A_signed_in_caller_of_the_wrong_role_is_refused_by_the_guard(UserRole role)
     {
-        // The controller carries a bare [Authorize], so this 403 is IAccessGuard's answer
-        // and not an attribute's. Removing the attribute would change the anonymous case below and
-        // nothing about this one.
+        // The controller has a bare [Authorize], so this 403 is IAccessGuard's answer, not the attribute's.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -679,8 +617,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_admin_gets_the_same_success_a_dispatcher_does()
     {
-        // The admin override end to end: the admin holds one role row like everybody else and
-        // passes by rule inside the guard.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -696,10 +632,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
     }
-
-    // -------------------------------------------------------------------------------------
-    // Shared arrangement
-    // -------------------------------------------------------------------------------------
 
     private static Task<HttpResponseMessage> CreateVehicleAsync(
         HttpClient client,
@@ -757,7 +689,6 @@ public class VehicleManagementTests(PostgresFixture postgres)
         return (await FleetApi.DataAsync(response, cancellationToken)).GetProperty("id").GetInt32();
     }
 
-    /// <summary>A bearer token for a driver the fleet capability itself created.</summary>
     private static async Task<string> DriverTokenAsync(
         HttpClient client,
         string dispatcherToken,

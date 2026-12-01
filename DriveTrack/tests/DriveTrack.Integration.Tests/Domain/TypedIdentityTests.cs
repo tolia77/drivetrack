@@ -6,13 +6,6 @@ using DriveTrack.Domain.Drivers;
 
 namespace DriveTrack.Integration.Tests.Domain;
 
-/// <summary>
-/// Typed identities at runtime. The real guarantee is a compile-time one — <c>logBreak.DriverId
-/// == caller.DriverId</c> must not compile when one side resolved a user id — and a test cannot
-/// assert that a program failed to compile. What it can assert is every property the compiler
-/// relies on: three separate value types, no conversion between any pair of them, and value
-/// equality within each. Remove any one and the compile-time claim quietly stops holding.
-/// </summary>
 public class TypedIdentityTests
 {
     private static readonly Type[] IdentityKinds = [typeof(UserId), typeof(DriverId), typeof(ClientId)];
@@ -29,8 +22,7 @@ public class TypedIdentityTests
             type.GetCustomAttributes(inherit: false),
             attribute => attribute is IsReadOnlyAttribute);
 
-        // PrintMembers is the marker the compiler emits for a record, and Deconstruct the one it
-        // emits for a positional one. Together they say "record struct" without a source scan.
+        // PrintMembers marks a record and Deconstruct a positional one: together, "record struct".
         Assert.NotNull(type.GetMethod(
             "PrintMembers",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
@@ -50,8 +42,7 @@ public class TypedIdentityTests
     [InlineData(typeof(ClientId))]
     public void Identity_kind_declares_no_conversion_at_all(Type type)
     {
-        // Not "no conversion to the other two" but none whatsoever: an implicit conversion to
-        // int would restore exactly the interchangeability typed ids remove, by way of one hop.
+        // No conversions at all: one to int would restore interchangeability by one hop.
         var conversions = type
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(method => method.Name is "op_Implicit" or "op_Explicit")
@@ -81,8 +72,6 @@ public class TypedIdentityTests
     [Fact]
     public void Same_number_in_two_kinds_is_not_the_same_value()
     {
-        // The whole threat in one line: these two carry the number 7 and are not equal, so a
-        // comparison that reaches for the wrong one cannot accidentally succeed.
         object driver = new DriverId(7);
         object user = new UserId(7);
 

@@ -15,23 +15,12 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Dashboard;
 
-/// <summary>
-/// The dispatcher's dashboard against a real PostgreSQL 18, with the clock fixed in Kyiv.
-/// <para>
-/// The service is built directly over the test database rather than behind a host: what is under
-/// test is which rows each figure counts, and a host would add a sign-in to every case for a
-/// question the screen tests already answer.
-/// </para>
-/// </summary>
 public class DashboardServiceTests(PostgresFixture postgres)
 {
     private const string Password = "Passw0rd-Test";
 
-    /// <summary>
-    /// 12:30 in Kyiv on Thursday 22 October 2026 - still summer time (UTC+3) until the 25th, so
-    /// the local day runs from 21:00 UTC on the 21st to 21:00 UTC on the 22nd. A day cut at UTC
-    /// midnight would get both edges below wrong.
-    /// </summary>
+    // 12:30 in Kyiv, still UTC+3, so the local day runs 21:00 UTC on the 21st to 21:00 UTC on the 22nd;
+    // a day cut at UTC midnight would get both edges wrong.
     private static readonly DateTimeOffset Now = new(2026, 10, 22, 9, 30, 0, TimeSpan.Zero);
 
     private static readonly DateTimeOffset TodayStart = new(2026, 10, 21, 21, 0, 0, TimeSpan.Zero);
@@ -142,7 +131,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
         Assert.Equal(2, view.DeliveredToday);
         Assert.Equal(1, view.DeliveredTodayWithProof);
 
-        // Today's list: both edges in, earliest window first, and each row says what it is.
         Assert.Equal([first, last], view.Today.Select(row => row.Id));
 
         var head = view.Today[0];
@@ -193,7 +181,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
 
         var view = await world.ReadAsync(dispatcher, UserRole.Dispatcher, cancellationToken);
 
-        // The first instant and the last second of the long day; neither neighbour outside it.
         Assert.Equal(2, view.DeliveredToday);
         Assert.Equal(TimeSpan.FromHours(2), view.LocalNow.Offset);
     }
@@ -311,7 +298,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
 
         var view = await world.ReadAsync(dispatcher, UserRole.Dispatcher, cancellationToken);
 
-        // Three, soonest first, and an undated vehicle only once every dated one is listed.
         Assert.Equal(
             ["SOONER", "LATER", "UNDATED"],
             view.Vehicles.Select(vehicle => vehicle.LicensePlate));
@@ -359,7 +345,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
 
         var view = await world.ReadAsync(dispatcher, UserRole.Dispatcher, cancellationToken);
 
-        // Newest first, each entry classified by what it moved.
         Assert.Equal(
             [DashboardActivityKind.Comment, DashboardActivityKind.StatusChange, DashboardActivityKind.Created],
             view.Activity.Select(entry => entry.Kind));
@@ -371,12 +356,10 @@ public class DashboardServiceTests(PostgresFixture postgres)
         Assert.Equal("Андрій Шевчук", review.ClientName);
         Assert.Equal("Олена Коваленко", review.DriverName);
 
-        // The roster card carries the standing that review gives her.
         var rated = Assert.Single(view.Drivers, driver => driver.Id == olena.DriverId);
         Assert.Equal(5.0, rated.Rating);
         Assert.Equal(1, rated.ReviewCount);
 
-        // One line per driver - the newest - and the most recently spoken conversation first.
         var conversations = Assert.IsAssignableFrom<IReadOnlyList<DashboardConversation>>(view.Conversations);
 
         Assert.Equal(
@@ -401,7 +384,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
 
         var view = await world.ReadAsync(admin, UserRole.Admin, cancellationToken);
 
-        // The dashboard admits the administrator; chat is the one place they take no part.
         Assert.Equal("Адміністратор", view.FirstName);
         Assert.Null(view.Conversations);
         Assert.Equal(1, view.DriversTotal);
@@ -432,7 +414,6 @@ public class DashboardServiceTests(PostgresFixture postgres)
             CapturedAt = Now,
         };
 
-    /// <summary>One test database, a clock fixed in Kyiv, and the rows a case writes into it.</summary>
     private sealed class World : IAsyncDisposable
     {
         private readonly FixedTimeProvider _clock;

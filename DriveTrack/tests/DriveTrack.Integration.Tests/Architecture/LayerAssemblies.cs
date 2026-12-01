@@ -2,10 +2,7 @@ using System.Reflection;
 
 namespace DriveTrack.Integration.Tests.Architecture;
 
-/// <summary>
-/// Resolves each layer's assembly through a type rather than an assembly-name string, so a
-/// renamed or deleted layer breaks the compile instead of silently passing the test.
-/// </summary>
+// Resolved through a type, so a renamed or deleted layer breaks the compile instead of passing silently.
 internal static class LayerAssemblies
 {
     private static readonly Dictionary<string, Assembly> ByName = new()

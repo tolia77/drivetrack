@@ -23,11 +23,6 @@ using Microsoft.Extensions.Options;
 
 namespace DriveTrack.Integration.Tests.Configuration;
 
-/// <summary>
-/// The registration boundary: configuration arrives from the
-/// environment, a missing connection string aborts startup, and EF diagnostics are on only
-/// in Development. None of these need a database, so they run without a container.
-/// </summary>
 public class InfrastructureRegistrationTests
 {
     private const string ValidConnectionString =
@@ -101,8 +96,7 @@ public class InfrastructureRegistrationTests
     [InlineData("too-short")]
     public void Missing_blank_or_short_signing_key_throws_naming_the_variable(string? signingKey)
     {
-        // A signing key with a committed fallback is a signing key everyone knows, so the
-        // absence has to abort startup rather than surface at the first sign-in.
+        // A signing key with a committed fallback is one everyone knows, so its absence aborts startup.
         var services = new ServiceCollection();
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
@@ -123,9 +117,7 @@ public class InfrastructureRegistrationTests
     [InlineData("1.5")]
     public void A_lifetime_that_is_not_a_positive_whole_number_throws_naming_the_variable(string lifetime)
     {
-        // An .env predating this key forwards the empty string, which does not fall back to the
-        // option's default - it fails the binder with an opaque message at the first request. Caught
-        // here instead, next to the signing key, and named the way the environment spells it.
+        // An old .env forwards the empty string, which overrides the default and fails the binder opaquely later.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration["Jwt:LifetimeMinutes"] = lifetime;
@@ -140,13 +132,10 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void An_absent_lifetime_takes_the_default_rather_than_failing()
     {
-        // Absent is not the same as blank: the option has a default, and a deployment that never set
-        // the variable must keep working.
         var services = new ServiceCollection();
         services.AddLogging();
 
-        // Genuinely absent, not set to null: nulling a key through the indexer leaves it present
-        // with an empty value, which is the case the theory above covers.
+        // Removed, not nulled: nulling through the indexer leaves the key present and blank.
         var values = TestConfiguration.Defaults();
         values["ConnectionStrings:Default"] = ValidConnectionString;
         values.Remove(JwtOptions.LifetimeMinutesConfigurationKey);
@@ -165,11 +154,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void Identity_cannot_be_reached_outside_a_unit_of_work()
     {
-        // The per-operation unit of work, expressed as an absence. AddEntityFrameworkStores
-        // registers stores over a scoped AppDbContext that AddInfrastructure has already deleted,
-        // and a resolvable UserManager would be a second, non-transactional way to write a user.
-        // Removing the registrations turns "never use UserManager directly" into a rule the
-        // container cannot satisfy.
+        // UserManager must not resolve: it would be a second, non-transactional way to write a user.
         var provider = BuildProvider();
 
         Assert.Null(provider.GetService<AppDbContext>());
@@ -182,8 +167,6 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void Identitys_own_services_are_still_registered()
     {
-        // The other half: removing the stores must not remove the hasher, the normalizer or the
-        // options, because the per-scope managers are built from exactly those.
         using var scope = BuildProvider().CreateScope();
         var services = scope.ServiceProvider;
 
@@ -204,9 +187,7 @@ public class InfrastructureRegistrationTests
         Assert.NotNull(services.GetService<ScopedIdentityFactory>());
         Assert.NotNull(services.GetService<IdentitySeeder>());
 
-        // The guard and the account capability are asserted as registrations rather than resolved:
-        // both need ICurrentUser, which only an adapter can supply, so a hostless provider
-        // has nothing to give them.
+        // Asserted as registrations: both need ICurrentUser, which only an adapter can supply.
         var registrations = new ServiceCollection();
         registrations.AddLogging();
         registrations.AddInfrastructure(BuildConfiguration(ValidConnectionString), new TestHostEnvironment());
@@ -221,20 +202,12 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void The_two_outbound_ports_and_the_queue_that_runs_them_are_registered()
     {
-        // The outbound side-effect seam, as a registration. The seam is only a seam if all four
-        // pieces are in the container: the two ports, the queue a delivery operation writes to, and
-        // the hosted loop that drains it. Three out of four is a system that queues work nothing
-        // ever performs, and nothing fails loudly enough to say so - the delivery write succeeds
-        // either way, which is precisely the guarantee that makes the omission invisible.
+        // All four pieces must be registered, or delivery writes queue work that nothing performs.
         var registrations = new ServiceCollection();
         registrations.AddLogging();
         registrations.AddInfrastructure(BuildConfiguration(ValidConnectionString), new TestHostEnvironment());
 
-        // The geocoder's lifetime is load-bearing rather than a style choice: the pacing gate is
-        // instance state, so one instance per scope would be one gate per scope, and the provider
-        // would see the burst the gate exists to prevent. Every adapter test resolves exactly once,
-        // so a lifetime changed to scoped would leave all of them - and this one, on presence alone
-        // - green while the deployment was refused.
+        // Singleton: the pacing gate is instance state, so a scoped geocoder would be one gate per scope.
         Assert.Contains(
             registrations,
             descriptor => descriptor.ServiceType == typeof(IGeocoder)
@@ -258,11 +231,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void The_queue_the_worker_drains_is_the_queue_the_delivery_service_fills()
     {
-        // Two AddSingleton<DeliverySideEffectQueue>-shaped registrations would be two queues: the
-        // delivery service would write to one and the worker would read the other, every side effect
-        // would be dropped, and nothing would fail - the write the caller waited for succeeded, and
-        // the work that did not happen was never allowed to matter to them. So the identity is
-        // asserted rather than assumed.
+        // Two registrations would be two queues, and every side effect would be silently dropped.
         var provider = BuildProvider();
 
         Assert.Same(
@@ -280,11 +249,7 @@ public class InfrastructureRegistrationTests
     public void A_geocoder_timeout_that_is_not_a_positive_whole_number_throws_naming_the_variable(
         string timeout)
     {
-        // The same trap as Jwt__LifetimeMinutes, one section over: an .env predating this key
-        // forwards the empty string, and an empty string is a value - it overrides the option's
-        // default rather than falling back to it, and fails the binder with an opaque message. Here
-        // that message would surface inside a background job, which is the one place nobody is
-        // watching, so the failure is brought forward to startup.
+        // An old .env forwards the empty string, which would fail the binder inside a background job.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration[GeocoderOptions.TimeoutSecondsConfigurationKey] = timeout;
@@ -305,9 +270,7 @@ public class InfrastructureRegistrationTests
     public void A_geocoder_pacing_interval_that_is_not_a_whole_number_throws_naming_the_variable(
         string interval)
     {
-        // The timeout's trap, one key over, with one difference: zero is a setting here rather than
-        // an unusable value - it turns the pacing off, which is what a self-hosted Nominatim wants,
-        // so it is absent from the theory deliberately and asserted as accepted below.
+        // Zero is valid here (it turns pacing off for a self-hosted Nominatim), so it is not in the theory.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration[GeocoderOptions.MinimumRequestIntervalMillisecondsConfigurationKey] = interval;
@@ -328,9 +291,6 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void A_geocoder_pacing_interval_of_zero_is_accepted_as_pacing_turned_off()
     {
-        // Zero has to pass the check the empty string fails, or a deployment against its own
-        // Nominatim could not turn the gate off without deleting the key and taking the default -
-        // which is the opposite of what it asked for.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration[GeocoderOptions.MinimumRequestIntervalMillisecondsConfigurationKey] = "0";
@@ -353,17 +313,11 @@ public class InfrastructureRegistrationTests
     [InlineData("Smtp__UseStartTls")]
     public void Compose_and_env_example_ship_a_value_the_check_accepts(string key)
     {
-        // The checks above only ever see values a test wrote. The two lines that actually reach a
-        // container are compose.dev.yaml's and .env.example's, and neither is read by anything
-        // else in this solution - so editing either to a spelling the check refuses would abort every
-        // `docker compose up` with the whole suite green, which is the exact failure the check was
-        // brought forward to startup to prevent.
+        // Nothing else reads the compose and .env.example lines, so a refused spelling would break every
+        // docker compose up with the suite green.
         Assert.Contains(key, ComposeStack.Dev.EnvironmentKeysOf("app"), StringComparer.Ordinal);
 
-        // Defaulted, not forwarded bare. Bare neighbours (Geocoder__Endpoint, Smtp__Host) make
-        // `${...}` a shape somebody could copy here in good faith - and it would be wrong: compose
-        // substitutes an unset variable with the empty string, and a blank value is one each of
-        // these keys refuses to start on. Every .env written before the key leaves it unset.
+        // Defaulted rather than forwarded bare: compose substitutes an unset variable with "", which these keys refuse.
         var forwarded = ComposeStack.Dev.EnvironmentValueOf("app", key);
 
         var prefix = "${" + key + ":-";
@@ -374,9 +328,6 @@ public class InfrastructureRegistrationTests
                 + $"has to read '{prefix}<value>}}': a bare reference to an unset variable forwards the "
                 + "empty string, and a blank value is one the app refuses to start on.");
 
-        // Both values a deployment can boot with - compose's default when .env says nothing, and
-        // the line .env.example hands every operator who copies it - run through the real check,
-        // and through the binder, which is where a value the check missed would still fail.
         foreach (var shipped in new[] { forwarded[prefix.Length..^1], ComposeStack.EnvExample(key) })
         {
             using var provider = ProviderWith(key, shipped);
@@ -390,8 +341,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void The_shipped_pacing_interval_paces()
     {
-        // Accepted is not the whole claim for this key: zero is accepted too, and shipping it would
-        // take the gate away from every deployment that follows Nominatim's policy by doing nothing.
+        // Zero is accepted too, but shipping it would turn pacing off for every deployment.
         const string key = "Geocoder__MinimumRequestIntervalMilliseconds";
 
         var forwarded = ComposeStack.Dev.EnvironmentValueOf("app", key);
@@ -411,8 +361,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void Compose_pins_the_app_to_the_Development_environment()
     {
-        // Pinned rather than forwarded: the dev-only asset headers in Program.cs key on it, and an
-        // .env copied off a server would otherwise switch them off.
+        // Pinned: Program.cs's dev-only asset headers key on it, and a server .env would otherwise switch them off.
         Assert.Equal(
             "Development",
             ComposeStack.Dev.EnvironmentValueOf("app", "ASPNETCORE_ENVIRONMENT"));
@@ -421,8 +370,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void Compose_ships_a_mail_catcher_the_env_example_points_at()
     {
-        // Inside the app container `localhost` is the app, so a template naming it would make every
-        // notification a Failed attempt. The template names the compose service instead.
+        // Inside the app container localhost is the app itself, so the template names the compose service.
         const string service = "mail";
 
         var image = ComposeStack.Dev.ImageOf(service);
@@ -435,14 +383,13 @@ public class InfrastructureRegistrationTests
             ComposeStack.Dev.DependenciesOf("app").ContainsKey(service),
             $"The app does not depend on '{service}', so it can start before the relay it sends to.");
 
-        // The template's port, compose's default and the port the catcher listens on are one number.
         var port = ComposeStack.EnvExample("Smtp__Port");
 
         Assert.Equal(
             "${Smtp__Port:-" + port + "}",
             ComposeStack.Dev.EnvironmentValueOf("app", "Smtp__Port"));
 
-        // Published to loopback only: an open relay and its inbox must not face the laptop's network.
+        // Loopback only: an open relay must not face the host's network.
         var ports = ComposeStack.Dev.PortsOf(service);
 
         Assert.All(ports, mapping => Assert.StartsWith("127.0.0.1:", mapping, StringComparison.Ordinal));
@@ -450,10 +397,6 @@ public class InfrastructureRegistrationTests
         Assert.Contains(ports, mapping => mapping.EndsWith(":8025", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// A provider built with one environment key, given in its double-underscore spelling, set to
-    /// <paramref name="value"/>.
-    /// </summary>
     private static ServiceProvider ProviderWith(string environmentKey, string value)
     {
         var services = new ServiceCollection();
@@ -501,13 +444,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public async Task An_unconfigured_relay_refuses_the_send_rather_than_reporting_success()
     {
-        // The real transport, resolved from the real registration - every other suite replaces it,
-        // so this is the only place it runs at all.
-        //
-        // The claim is narrow and load-bearing: with no relay configured nothing was sent, and the
-        // transport has to say so. Returning quietly would have the runner write Outcome.Sent for a
-        // notice that never left the building, which is worse than the silence status-change email
-        // was written to end - a record that is confidently wrong.
+        // With no relay configured the transport must throw, or the runner would record Sent for mail never sent.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var sender = BuildProvider().GetRequiredService<IEmailSender>();
@@ -517,7 +454,6 @@ public class InfrastructureRegistrationTests
                 new EmailMessage("olena@drivetrack.test", "Тема", "Текст"),
                 cancellationToken));
 
-        // Named the way an operator would search for it, like every other configuration failure here.
         Assert.Contains("Smtp__Host", failure.Message, StringComparison.Ordinal);
     }
 
@@ -529,11 +465,7 @@ public class InfrastructureRegistrationTests
     public void An_object_store_endpoint_that_is_not_an_absolute_url_throws_naming_the_variable(
         string serviceUrl)
     {
-        // The same trap as Jwt__LifetimeMinutes and Geocoder__TimeoutSeconds, one section over: an
-        // .env predating this key forwards the empty string, and an empty string is a value - it
-        // overrides the option's default rather than falling back to it. Here the consequence is
-        // worse than an opaque binder message: with no endpoint the SDK resolves an Amazon one, so
-        // a typo in the scheme would have a deployment signing requests to a service nobody chose.
+        // A blank endpoint would make the SDK resolve an Amazon one.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration[ObjectStoreOptions.ServiceUrlConfigurationKey] = serviceUrl;
@@ -556,18 +488,12 @@ public class InfrastructureRegistrationTests
         string key,
         string? value)
     {
-        // The half the endpoint theory above cannot reach: a well-formed ServiceUrl passes
-        // RequireAbsoluteUrl and the other three are never looked at again until the SDK needs them.
-        // Without this the deployment starts cleanly and the first driver to capture a proof at a
-        // door is refused by a message from inside AWSSDK.S3 that names no DriveTrack setting at
-        // all - which is the one place a missing .env line must never be discovered.
+        // A valid ServiceUrl alone passes, and the other keys are not read until the first upload.
         var services = new ServiceCollection();
         var configuration = BuildConfiguration(ValidConnectionString);
         configuration[ObjectStoreOptions.ServiceUrlConfigurationKey] = "http://objects:3900";
 
-        // A fully configured store first, so the one key this case is about is the only thing wrong
-        // with it. Without this the bucket is blank in every case and the bucket's own refusal is
-        // the one that answers, whichever key the theory meant to blank.
+        // Fully configured first, so the key under test is the only thing wrong.
         configuration[ObjectStoreOptions.BucketConfigurationKey] = "drivetrack-proofs";
         configuration[ObjectStoreOptions.AccessKeyConfigurationKey] = "GK0123456789abcdef01234567";
         configuration[ObjectStoreOptions.SecretKeyConfigurationKey] = new string('0', 64);
@@ -577,8 +503,6 @@ public class InfrastructureRegistrationTests
         var exception = Assert.Throws<InvalidOperationException>(() =>
             services.AddInfrastructure(configuration, new TestHostEnvironment()));
 
-        // Both spellings, as everywhere else here: the one the code uses and the one the operator
-        // edits.
         Assert.Contains(key, exception.Message, StringComparison.Ordinal);
         Assert.Contains(
             key.Replace(":", "__", StringComparison.Ordinal),
@@ -589,10 +513,7 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void The_object_store_port_and_the_proof_capability_are_registered()
     {
-        // The object store as a registration. The port is a singleton because the S3 client holds a
-        // connection pool and one per request exhausts sockets under exactly the load a fleet of
-        // drivers uploading photographs produces; the capability is scoped because the guard inside
-        // it reads the caller of the request or circuit it is serving.
+        // The port is a singleton because the S3 client pools connections; the capability is scoped because its guard reads the caller.
         var registrations = new ServiceCollection();
         registrations.AddLogging();
         registrations.AddInfrastructure(BuildConfiguration(ValidConnectionString), new TestHostEnvironment());
@@ -611,23 +532,18 @@ public class InfrastructureRegistrationTests
     [Fact]
     public void An_object_store_region_defaults_to_the_one_Garage_signs_for()
     {
-        // Not a preference: SigV4 signs over the region, so a client that fell back to an AWS
-        // default against a Garage node would be refused with a message mentioning no region at all.
+        // SigV4 signs over the region, so an AWS default against Garage would be refused confusingly.
         var options = BuildProvider().GetRequiredService<IOptions<ObjectStoreOptions>>().Value;
 
         Assert.Equal("garage", options.Region);
 
-        // And the endpoint has no default, for the reason the geocoder's endpoints have none.
         Assert.Equal(string.Empty, options.ServiceUrl);
     }
 
     [Fact]
     public void An_unconfigured_geocoder_starts_and_asks_nobody_anything()
     {
-        // Neither endpoint has a committed default, and this is the reason: a default would make
-        // every environment that never configured one - a test host, a laptop, a marking run -
-        // issue live requests to somebody else's public service the first time a delivery was
-        // created. Blank is a state the absent-address rule already answers.
+        // No committed defaults, or every unconfigured host would call somebody else's public service.
         var provider = BuildProvider();
 
         var options = provider.GetRequiredService<IOptions<GeocoderOptions>>().Value;
@@ -637,10 +553,7 @@ public class InfrastructureRegistrationTests
         Assert.True(options.TimeoutSeconds > 0);
         Assert.False(string.IsNullOrWhiteSpace(options.UserAgent));
 
-        // The pacing default is on, and it has to be asserted rather than assumed: zero is a
-        // documented, valid setting for this key, so an initializer changed to it would read as a
-        // deliberate choice and would take the gate away from every host that sets no variable -
-        // which is every host that follows Nominatim's policy by doing nothing.
+        // Zero is valid for this key, so a default changed to it would silently disable pacing everywhere.
         Assert.True(options.MinimumRequestIntervalMilliseconds > 0);
     }
 

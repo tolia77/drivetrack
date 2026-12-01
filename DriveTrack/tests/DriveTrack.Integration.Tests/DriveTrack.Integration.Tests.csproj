@@ -9,25 +9,11 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
-    <!-- The response envelope is an HTTP contract, so it is asserted over HTTP against the real Program.cs. -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.4" />
-    <!--
-      Chat lives in a hub, and the hub is where chat's authorization is enforced: a test
-      that called ChatHub's methods directly would assert against a class rather than against a
-      caller who had to negotiate, authenticate and be added to a group before hearing anything.
-      Messaging is the feature the original never tested, and this is the client that makes
-      testing it possible.
-
-      Test-only. The server half is the shared framework DriveTrack.Web already targets, and
-      ChatAssetTests pins that the Web project takes no SignalR package of its own.
-    -->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.14" />
   </ItemGroup>
 
-  <!--
-    References all four source projects so the project layering can be asserted from
-    compiled assembly metadata rather than from strings.
-  -->
+  <!-- References all four source projects so layering can be asserted from compiled metadata. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\DriveTrack.Domain\DriveTrack.Domain.csproj" />
     <ProjectReference Include="..\..\src\DriveTrack.Application\DriveTrack.Application.csproj" />
@@ -36,22 +22,9 @@
   </ItemGroup>
 
   <!--
-    The design-token rule: "an automated check fails the build on any literal colour, font family
-    or size, spacing figure, radius or shadow in a component". A test that only runs when someone
-    runs tests is a review convention with extra steps - the rule says *the build*, so the
-    guard runs here.
-
-    Only the design class, and only through the class filter: it is pure file scanning plus a
-    read of the compiled theme, needs no database or container, and takes about a third of a
-    second. The rest of the suite stays where it belongs.
-
-    Invoked as `dotnet <dll>` rather than the apphost so the target is portable - xunit's
-    generated entry point runs its console runner for both, and only switches to the
-    Microsoft.Testing.Platform protocol when passed the server switch.
-
-    Skipped for design-time builds so the IDE does not run it on every keystroke, and behind
-    DesignTokenGate so a bisect or a spike can turn it off deliberately rather than by deleting
-    the target.
+    Runs the design-token tests after every build, so a literal visual value fails the build itself.
+    Invoked as `dotnet <dll>` for portability; skipped for design-time builds; set DesignTokenGate=false
+    to turn it off deliberately.
   -->
   <PropertyGroup>
     <DesignTokenGate Condition=" '$(DesignTokenGate)' == '' ">true</DesignTokenGate>
@@ -60,12 +33,7 @@
   <Target Name="EnforceDesignTokenContract"
           AfterTargets="Build"
           Condition=" '$(DesignTokenGate)' == 'true' AND '$(DesignTimeBuild)' != 'true' AND '$(TargetFramework)' != '' ">
-    <!--
-      The output is captured rather than streamed, and replayed only on failure: a passing
-      build says nothing, and a failing one says which declaration in which file, which is the
-      only part anyone needs. A bare "exited with code 1" would send the reader to run the
-      suite by hand to find out what it caught.
-    -->
+    <!-- Output is captured and replayed only on failure, so a failure names the offending declaration. -->
     <Exec Command="dotnet &quot;$(TargetPath)&quot; -class DriveTrack.Integration.Tests.Design.DesignTokenTests"
           WorkingDirectory="$(TargetDir)"
           StandardOutputImportance="low"

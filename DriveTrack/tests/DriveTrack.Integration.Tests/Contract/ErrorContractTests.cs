@@ -10,32 +10,18 @@ using DriveTrack.Web.Api.Envelope;
 
 namespace DriveTrack.Integration.Tests.Contract;
 
-/// <summary>
-/// The exhaustiveness gates that make the failure vocabulary genuinely closed rather than closed by
-/// convention.
-/// <para>
-/// Every rule here is one an eventual ninth code or sixth exception type would break silently: a
-/// code with no resource key ships an untranslated identifier to a user, a code with no status arm
-/// answers 500 for something that meant 409, and a sixth exception type is a failure the adapter
-/// never learns to shape. Each is caught here at build time instead of in a later screen.
-/// </para>
-/// </summary>
 public class ErrorContractTests
 {
-    /// <summary>The resource catalogue paired with the enum, read as a file rather than through the runtime.</summary>
     private static readonly string ErrorMessagesResx = Path.Combine(
         RepositoryLayout.ProjectDirectory("DriveTrack.Web"),
         "Resources",
         "ErrorMessages.resx");
 
-    /// <summary>Every declared member of the closed enum.</summary>
     private static readonly ErrorCode[] Codes = Enum.GetValues<ErrorCode>();
 
-    /// <summary>The capability prefixes minted so far. A new capability adds one here deliberately.</summary>
     private static readonly string[] KnownPrefixes =
         ["COMMON_", "AUTH_", "FLEET_", "PERSISTENCE_", "DELIVERY_", "CHAT_", "REVIEW_", "SHIFT_"];
 
-    /// <summary>The closed failure set, by name.</summary>
     private static readonly string[] ExpectedExceptionTypes =
     [
         nameof(ConflictException),
@@ -62,8 +48,7 @@ public class ErrorContractTests
     [Fact]
     public void Every_resource_key_is_an_error_code()
     {
-        // The other direction, and the reason UiText.resx exists as a separate file: a chrome string
-        // parked in the error catalogue is dead weight and quietly weakens the pairing above.
+        // The reverse direction: UI strings belong in UiText.resx, not in the error catalogue.
         var names = Codes.Select(code => code.ToString()).ToHashSet(StringComparer.Ordinal);
 
         var strays = ResourceKeys().Where(key => !names.Contains(key)).Order().ToArray();
@@ -86,8 +71,6 @@ public class ErrorContractTests
     [Fact]
     public void The_failure_set_is_exactly_the_five_AD8_types()
     {
-        // Found by reflection, not by a list of files: a sixth subclass added anywhere in the
-        // Application assembly shows up here even if it was never mentioned in a review.
         var found = ApplicationAssembly.Assembly
             .GetTypes()
             .Where(type => typeof(DriveTrackException).IsAssignableFrom(type))
@@ -102,8 +85,6 @@ public class ErrorContractTests
     [Fact]
     public void The_failure_set_shares_one_base_that_carries_a_code()
     {
-        // The shared base is what makes the status map total: the adapter switches on the code and
-        // never on the exception type, so no subclass can introduce a status the map does not cover.
         Assert.True(typeof(DriveTrackException).IsAbstract);
 
         var code = typeof(DriveTrackException).GetProperty(
@@ -117,9 +98,7 @@ public class ErrorContractTests
     [Fact]
     public void Every_error_code_has_a_status()
     {
-        // The status map is total. A member with no arm throws rather than returning a plausible
-        // 500, which is the difference between a failing build and a capability that looks fine in
-        // review and answers the wrong status in production.
+        // A member with no arm throws rather than returning a plausible 500.
         var offenders = new List<string>();
 
         foreach (var code in Codes)
@@ -153,11 +132,8 @@ public class ErrorContractTests
     [InlineData(ErrorCode.PERSISTENCE_CHECK_VIOLATION, 422)]
     public void The_status_map_splits_unique_from_check_violations(ErrorCode code, int expected)
     {
-        // The wire contract folds every constraint violation into 409; the failure mapping splits
-        // unique from check. The failure mapping is the more specific rule, so a unique violation
-        // is 409 and a check violation is 422 - which also keeps one status per failure, since a
-        // rating of 6
-        // then returns 422 whether the validator or the database caught it.
+        // Unique is 409 and check is 422, so a rating of 6 is 422 whether the validator or the database
+        // catches it.
         Assert.Equal(expected, ErrorContract.StatusFor(code));
     }
 
@@ -174,19 +150,15 @@ public class ErrorContractTests
         int statusCode,
         ErrorCode expected)
     {
-        // The other direction of the status table, pinned here because the HTTP suite does not
-        // reach every arm: swapping the 401 and 403 arms would otherwise leave the whole suite
-        // green. Both callers, the result filter's client-error
-        // arm and the middleware's body-less backstop, decide the client's code from here.
+        // The HTTP suite doesn't reach every arm; swapping 401 and 403 would otherwise go unnoticed.
         Assert.Equal(expected, ErrorContract.DefaultCodeFor(statusCode));
     }
 
     [Fact]
     public void The_resource_catalogue_is_reachable_through_the_resource_manager()
     {
-        // The file assertions above prove the .resx is right; this proves it was embedded under the
-        // name IStringLocalizer<ErrorMessages> will look for. Getting the folder or the namespace
-        // wrong fails nothing at build time and returns the key itself at run time.
+        // Proves the .resx is embedded under the name IStringLocalizer<ErrorMessages> expects; a wrong name
+        // fails nothing at build time and returns the key at run time.
         var manager = new ResourceManager(
             "DriveTrack.Web.Resources.ErrorMessages",
             typeof(Web.Resources.ErrorMessages).Assembly);

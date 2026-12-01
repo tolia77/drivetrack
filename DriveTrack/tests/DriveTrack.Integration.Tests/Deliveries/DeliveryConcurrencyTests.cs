@@ -10,11 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Integration.Tests.Deliveries;
 
-/// <summary>
-/// The delivery row's xmin concurrency token: two writers that read the same row cannot both
-/// commit. Asserted at the unit-of-work level, because two HTTP requests cannot be made to
-/// interleave deterministically - this is the interleaving a double-submit produces.
-/// </summary>
+// Asserted at unit-of-work level: two HTTP requests can't be made to interleave deterministically.
 public class DeliveryConcurrencyTests(PostgresFixture postgres)
 {
     [Fact]
@@ -53,7 +49,6 @@ public class DeliveryConcurrencyTests(PostgresFixture postgres)
         Assert.Equal(409, ErrorContract.StatusFor(failure.Code));
         Assert.IsType<DbUpdateConcurrencyException>(failure.InnerException);
 
-        // The loser's timeline entry rolled back with its status write: one record of one move.
         await using var context = await database.CreateContextAsync(cancellationToken);
 
         var entry = Assert.Single(await context.TimelineEntries
@@ -68,8 +63,6 @@ public class DeliveryConcurrencyTests(PostgresFixture postgres)
     [Fact]
     public async Task Sequential_writes_through_fresh_scopes_are_not_refused()
     {
-        // The token must refuse a stale read and nothing else: a write that read the current row
-        // commits, however many writes came before it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -99,7 +92,6 @@ public class DeliveryConcurrencyTests(PostgresFixture postgres)
         Assert.Equal(DeliveryStatus.Delivered, stored.Status);
     }
 
-    /// <summary>What <c>ChangeStatusAsync</c> stages: the move and the entry recording it.</summary>
     private static void StageMove(
         IUnitOfWork unitOfWork,
         Delivery delivery,

@@ -6,25 +6,16 @@ using Microsoft.AspNetCore.Components;
 namespace DriveTrack.Integration.Tests.Components;
 
 /// <summary>
-/// The pictures under <c>Components/Illustrations/</c> are decoration, and that is the condition of
-/// their exemption from the design-token rule (see <c>DesignTokenTests.ProjectFiles</c>): each is
-/// hidden from assistive technology as a whole and holds nothing a keyboard or a pointer can act
-/// on. A picture of a button that took focus would be a focus stop inside an <c>aria-hidden</c>
-/// subtree - one a screen reader lands on and cannot name.
-/// <para>
-/// Rendered rather than read off the source, so what a child component draws inside a picture - a
-/// status label, a rating - is held to the same rule.
-/// </para>
+/// Illustrations are exempt from the design-token rule only because each is aria-hidden and holds
+/// nothing focusable. Rendered, so child components drawn inside are checked too.
 /// </summary>
 public class IllustrationTests
 {
-    /// <summary>Elements that can be focused or acted on, and the attribute that makes anything focusable.</summary>
     private static readonly Regex Interactive = new(
         @"<(?:a|button|input|select|textarea|details|summary|iframe)\b|\btabindex=|\bhref=|\bcontenteditable",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The opening tag of the first element a component renders.</summary>
     private static readonly Regex RootTag = new(
         @"^\s*<[a-z]+\b[^>]*>",
         RegexOptions.CultureInvariant,
@@ -38,8 +29,6 @@ public class IllustrationTests
     [Fact]
     public void Every_component_in_the_folder_is_checked_here()
     {
-        // The theory below is driven by the assembly, the folder by the file system; this ties the
-        // two together, so a picture added under Illustrations/ cannot be left out of the rule.
         var files = Directory.GetFiles(
                 Path.Combine(SharedMarkup.ComponentsDirectory, "Illustrations"),
                 "*.razor")
@@ -81,8 +70,6 @@ public class IllustrationTests
     [InlineData(typeof(PhoneDeliveries), "MyDeliveriesTitle")]
     public async Task The_words_an_illustration_draws_follow_the_reader_s_language(Type type, string key)
     {
-        // The pictures' words are catalogue entries, so the language switch reaches them; the
-        // addresses beside them are literals and stay Ukrainian in both.
         var ukrainian = await Render(type);
         var english = await Render(type, new System.Globalization.CultureInfo("en-US"));
 
@@ -101,9 +88,6 @@ public class IllustrationTests
     [InlineData("RouteLine", "dt-pic-route")]
     public void A_picture_the_page_places_cannot_have_its_text_selected(string component, string rootClass)
     {
-        // A picture of an address is not an address anyone should copy, and a drag across the hero
-        // should not paint the map and its cards blue. Set on the root the page places; the helpers
-        // drawn inside it inherit it.
         var css = SharedMarkup.ReadComponent("Illustrations", component + ".razor.css");
 
         Assert.Matches(
@@ -111,7 +95,6 @@ public class IllustrationTests
             css);
     }
 
-    /// <summary>A value from one of the UiText catalogues.</summary>
     private static string Catalogue(string fileName, string key)
     {
         var path = Path.Combine(RepositoryLayout.ProjectDirectory("DriveTrack.Web"), "Resources", fileName);

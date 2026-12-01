@@ -15,63 +15,24 @@ using DriveTrack.Integration.Tests.Support;
 namespace DriveTrack.Integration.Tests.Authorization;
 
 /// <summary>
-/// One host and one seeded cast, shared by every suite in this namespace.
-/// <para>
-/// The sweep asks the same question of roughly fifty endpoints and four roles, which is a couple of
-/// hundred requests. A host and a migrated database per case would add minutes to a fifty-second
-/// suite for no extra claim: every one of those calls is a call the sweep expects to be
-/// <em>refused</em>, and a refusal writes nothing, so there is nothing for one case to leave behind
-/// for the next one to trip over.
-/// </para>
-/// <para>
-/// <b>Nothing in this namespace writes.</b> That is not a convention, it is what makes
-/// <c>EndpointBoundaryTests.Replaying_every_refusal_inserts_and_deletes_no_row_in_any_table</c>
-/// meaningful:
-/// the snapshot it takes is only stable because the other suites here, running in parallel with it,
-/// are read-only. The allowed-role probes in the matrix are shaped so that passing authorization
-/// still cannot mutate — a missing row id for the load-then-guard methods, a body the validator
-/// rejects for the guard-then-validate ones.
-/// </para>
-/// <para>
-/// Built with <c>useProbeAuthentication: false</c>, so the scheme under test is the production
-/// policy scheme — bearer under <c>/api</c>, cookie everywhere else — rather than the probe handler
-/// the envelope suites install.
-/// </para>
+/// One host and cast shared by the namespace. Nothing here may write: the row-count snapshot test
+/// is only stable because every other suite in this namespace is read-only.
 /// </summary>
 internal sealed class AuthorizationWorld : IAsyncDisposable
 {
-    /// <summary>
-    /// A row id no table holds, and the reason most of the matrix can probe an allowed role safely.
-    /// <para>
-    /// Every single-row method in this system loads, guards, and only then answers 404 — so a
-    /// refused role is refused at a missing id exactly as it would be at a real one, and an allowed
-    /// role reaches a 404 rather than a write.
-    /// </para>
-    /// </summary>
+    /// <summary>Single-row methods load, guard, then 404, so an allowed role reaches a 404, never a write.</summary>
     public const int MissingId = 999_999;
 
-    /// <summary>The seeded driver's given name.</summary>
     public const string DriverAFirstName = "Оверко";
 
-    /// <summary>
-    /// The seeded driver's family name: a distinctive string, so <c>DisclosureBoundaryTests</c> can
-    /// look for it in a raw response body rather than argue from the shape of a DTO.
-    /// </summary>
     public const string DriverALastName = "Нездоланний";
 
-    /// <summary>The seeded client's given name.</summary>
     public const string ClientAFirstName = "Ярина";
 
-    /// <summary>The seeded client's family name.</summary>
     public const string ClientALastName = "Голуб";
 
-    /// <summary>
-    /// The seeded client's telephone number — distinctive for the same reason the driver's family
-    /// name is, and on the other side of the disclosure rule.
-    /// </summary>
     public const string ClientAPhone = "+380671112233";
 
-    /// <summary>Who took the parcel at the door. Deliberately nobody else in the cast.</summary>
     public const string ProofRecipientName = "Панас Одержувач";
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -84,91 +45,55 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         Client = client;
     }
 
-    /// <summary>The host, running the production <c>Program.cs</c> on a database of its own.</summary>
     public ApiFactory Factory { get; }
 
-    /// <summary>An HTTP client onto that host. Thread-safe, and shared by every suite here.</summary>
     public HttpClient Client { get; }
 
-    /// <summary>The seeded administrator's bearer token.</summary>
     public string AdminToken { get; private init; } = string.Empty;
 
-    /// <summary>A dispatcher's bearer token.</summary>
     public string DispatcherToken { get; private init; } = string.Empty;
 
-    /// <summary>The address the dispatcher account signs in with.</summary>
     public string DispatcherEmail { get; private init; } = string.Empty;
 
-    /// <summary>The driver who carries the seeded delivery.</summary>
     public DeliveryApi.DriverCaller DriverA { get; private init; } = null!;
 
-    /// <summary>A second driver, party to nothing — the wrong owner of every driver-owned row.</summary>
     public DeliveryApi.DriverCaller DriverB { get; private init; } = null!;
 
-    /// <summary>The client the seeded delivery belongs to.</summary>
     public DeliveryApi.ClientCaller ClientA { get; private init; } = null!;
 
-    /// <summary>A second client, party to nothing.</summary>
     public DeliveryApi.ClientCaller ClientB { get; private init; } = null!;
 
-    /// <summary>
-    /// Client A's <em>user</em> row id — which is what <c>RequireSelf</c> compares and is a
-    /// different id from the client row one a delivery refers to them by.
-    /// </summary>
+    /// <summary>The user row id (what <c>RequireSelf</c> compares), not the client row id.</summary>
     public int ClientAUserId { get; private init; }
 
-    /// <summary>The vehicle driver A holds.</summary>
     public int VehicleId { get; private init; }
 
-    /// <summary>The delivery: client A's, carried by driver A, proved and delivered.</summary>
     public int DeliveryId { get; private init; }
 
-    /// <summary>An open shift belonging to driver A.</summary>
     public int ShiftId { get; private init; }
 
-    /// <summary>A review client A wrote about the seeded delivery.</summary>
     public int ReviewId { get; private init; }
 
-    /// <summary>The signature asset of the seeded delivery's proof.</summary>
     public int ProofAssetId { get; private init; }
 
-    /// <summary>A line already in driver A's conversation, so history exists to be refused.</summary>
     public int MessageId { get; private init; }
 
-    /// <summary>The administrator's session cookie, for the screen and hub assertions.</summary>
     public string AdminCookie { get; private init; } = string.Empty;
 
-    /// <summary>The dispatcher's session cookie.</summary>
     public string DispatcherCookie { get; private init; } = string.Empty;
 
-    /// <summary>Driver A's session cookie.</summary>
     public string DriverACookie { get; private init; } = string.Empty;
 
-    /// <summary>Client A's session cookie.</summary>
     public string ClientACookie { get; private init; } = string.Empty;
 
-    /// <summary>The driver's display name as the system renders it: given name, then family name.</summary>
     public static string DriverAName => DriverAFirstName + " " + DriverALastName;
 
-    /// <summary>
-    /// The one world, built on first use and reused by every suite in this namespace.
-    /// <para>
-    /// A static rather than a second assembly fixture injected into the first: xUnit constructs an
-    /// assembly fixture for <em>every</em> run of this assembly, including the single filtered run
-    /// the design-token gate performs from <c>AfterTargets="Build"</c>, which touches no
-    /// database at all. <see cref="AuthorizationWorldFixture"/> is what disposes this, and it is
-    /// deliberately inert until something here has actually asked for a world.
-    /// </para>
-    /// </summary>
-    /// <param name="connectionString">The container's own database.</param>
-    /// <param name="cancellationToken">The asking test's token.</param>
+    /// <summary>A static, not an assembly fixture: the design-token gate's filtered run must not build a world.</summary>
     public static async Task<AuthorizationWorld> InstanceAsync(
         string connectionString,
         CancellationToken cancellationToken)
     {
-        // Volatile, because this read is outside the gate: an ordinary read of a static reference
-        // may be reordered against the writes that built the object it points at, so the fast path
-        // could hand a second thread a world whose fields it cannot yet see.
+        // Volatile: this read is outside the gate.
         if (Volatile.Read(ref _instance) is { } built)
         {
             return built;
@@ -178,10 +103,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
 
         try
         {
-            // CancellationToken.None for the build itself, deliberately. The world is shared, so
-            // the asking test's token is the wrong lifetime for it: one test timing out would abort
-            // a build every other suite in this namespace is waiting on. The wait above still takes
-            // the caller's token, so a cancelled test stops waiting rather than stopping the build.
+            // Not the caller's token: the world is shared, so one test timing out must not abort the build.
             return _instance ??= await CreateAsync(connectionString, CancellationToken.None);
         }
         finally
@@ -190,11 +112,9 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         }
     }
 
-    /// <summary>Tears the world down, if one was ever built.</summary>
     public static async ValueTask ShutdownAsync()
     {
-        // Under the gate, like every other write to the field: a build racing this would otherwise
-        // publish an instance into a static nobody will dispose again.
+        // Under the gate, so a racing build cannot publish an instance nobody disposes.
         await Gate.WaitAsync();
 
         try
@@ -213,7 +133,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         }
     }
 
-    /// <summary>A bearer token for one of the four roles.</summary>
     public string TokenFor(UserRole role) => role switch
     {
         UserRole.Admin => AdminToken,
@@ -223,7 +142,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No caller of that role is seeded."),
     };
 
-    /// <summary>A <c>drivetrack.session</c> cookie for one of the four roles.</summary>
     public string CookieFor(UserRole role) => role switch
     {
         UserRole.Admin => AdminCookie,
@@ -233,10 +151,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         _ => throw new ArgumentOutOfRangeException(nameof(role), role, "No caller of that role is seeded."),
     };
 
-    /// <summary>Sends a request built by the matrix, as the caller the token names.</summary>
-    /// <param name="request">The request, freshly built — content cannot be replayed.</param>
-    /// <param name="token">A bearer token, or null to present no credentials at all.</param>
-    /// <param name="cancellationToken">The test's token.</param>
     public Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         string? token,
@@ -252,14 +166,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         return Client.SendAsync(request, cancellationToken);
     }
 
-    /// <summary>
-    /// One row count per table in the <c>public</c> schema, read outside EF.
-    /// <para>
-    /// Every table rather than a list somebody has to remember to extend: a capability that lands
-    /// with a table of its own is then covered by the "and the action did not occur" assertion
-    /// without anyone editing it.
-    /// </para>
-    /// </summary>
     public async Task<IReadOnlyDictionary<string, long>> RowCountsAsync(CancellationToken cancellationToken)
     {
         var counts = new SortedDictionary<string, long>(StringComparer.Ordinal);
@@ -270,11 +176,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
 
         await using (var listing = connection.CreateCommand())
         {
-            // The migration history is excluded: it records what the schema is, not what a caller
-            // did, and no request can change it.
-            // Ordinary, partitioned and foreign tables alike. A capability that arrives with a
-            // partitioned table would otherwise be invisible to the snapshot, which is the one
-            // shape of new table this assertion most needs to see.
+            // Partitioned and foreign tables too; the migration history is excluded.
             listing.CommandText = """
                 SELECT c.relname
                 FROM pg_catalog.pg_class c
@@ -297,11 +199,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         {
             await using var counting = connection.CreateCommand();
 
-            // The name comes from the catalogue rather than from a caller, and is quoted so a
-            // mixed-case identifier is read as itself. Schema-qualified to match the listing above,
-            // which filtered on nspname = 'public': an unqualified name is resolved through
-            // search_path instead, so a same-named table in another schema would be counted here
-            // while the one a request can write goes unwatched.
+            // Schema-qualified to match the listing, and quoted for mixed-case names.
             counting.CommandText = "SELECT COUNT(*) FROM \"public\".\"" + table + "\"";
 
             counts[table] = Convert.ToInt64(
@@ -312,7 +210,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         return counts;
     }
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();
@@ -324,10 +221,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         string connectionString,
         CancellationToken cancellationToken)
     {
-        // The outbound ports answered inside the process. The geocoder and the mail transport
-        // are reached by the side effects a seeded delivery queues, and the object store by the
-        // proof capture below; a sweep that let any of them out would assert against somebody
-        // else's uptime.
         var factory = await FleetApi.CreateAsync(
             connectionString,
             cancellationToken,
@@ -341,9 +234,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         }
         catch
         {
-            // A seeding step that throws leaves _instance null, so the fixture would have nothing to
-            // shut down and this host, its hosted workers and its database would be held for the
-            // rest of the assembly run. The failure is rethrown unchanged; only the leak is fixed.
+            // _instance stays null on failure, so dispose here or the host leaks for the whole run.
             client.Dispose();
 
             await factory.DisposeAsync();
@@ -389,9 +280,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
             client, dispatcherToken, driverA.DriverId, cancellationToken);
         var messageId = await SeedMessageAsync(factory, driverA.DriverId, cancellationToken);
 
-        // The queued side effects finish before anything is counted. A notification attempt landing
-        // halfway through the row-count snapshot would fail a test about authorization with a fact
-        // about a background worker.
+        // Drain first, so a late notification row cannot disturb the row-count snapshot.
         await OutboundPorts.DrainAsync(factory, cancellationToken);
 
         return new AuthorizationWorld(factory, client)
@@ -421,10 +310,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         };
     }
 
-    /// <summary>
-    /// A dispatcher, created through the Identity port and signed in over HTTP — and the address
-    /// kept, which <see cref="FleetApi.TokenAsync"/> does not hand back and the cookie needs.
-    /// </summary>
     private static async Task<(string Email, string Token)> DispatcherAsync(
         ApiFactory factory,
         HttpClient client,
@@ -447,15 +332,7 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         return (email, await FleetApi.SignInAsync(client, email, FleetApi.Password, cancellationToken));
     }
 
-    /// <summary>
-    /// Takes a driver on through <c>POST /api/drivers</c>, with a name of the caller's choosing.
-    /// <para>
-    /// Through the endpoint rather than by writing rows, for the reason <c>DeliveryApi</c> does it
-    /// that way: a driver is an account <em>and</em> a driver row, and an account holding role
-    /// <c>Driver</c> with nothing behind it carries a null driver claim — which is the state
-    /// <c>RequireScope</c> refuses, so a sweep arranged that way would assert the wrong failure.
-    /// </para>
-    /// </summary>
+    /// <summary>Through the endpoint: a Driver account with no driver row would be refused for the wrong reason.</summary>
     private static async Task<DeliveryApi.DriverCaller> DriverAsync(
         HttpClient client,
         string dispatcherToken,
@@ -496,11 +373,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         return new DeliveryApi.DriverCaller(driverId, token, email);
     }
 
-    /// <summary>
-    /// Registers a client through the public registration endpoint and reads both of their ids
-    /// back: the client row a delivery refers to them by, and the user row <c>RequireSelf</c>
-    /// compares.
-    /// </summary>
     private static async Task<(DeliveryApi.ClientCaller Caller, int UserId)> ClientAsync(
         HttpClient client,
         string dispatcherToken,
@@ -601,13 +473,6 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
         return (await FleetApi.DataAsync(response, cancellationToken)).GetProperty("id").GetInt32();
     }
 
-    /// <summary>
-    /// One line already in driver A's conversation, written straight into the table.
-    /// <para>
-    /// Seeded rather than sent, because sending it would need a dispatcher's hub connection and the
-    /// only claim it supports here is that history is unreachable without credentials.
-    /// </para>
-    /// </summary>
     private static async Task<int> SeedMessageAsync(
         ApiFactory factory,
         int driverId,
@@ -631,21 +496,9 @@ internal sealed class AuthorizationWorld : IAsyncDisposable
     }
 }
 
-/// <summary>
-/// Disposes <see cref="AuthorizationWorld"/> at the end of the assembly run, and does nothing
-/// whatsoever before that.
-/// <para>
-/// An assembly fixture is constructed for every run of this assembly — including the filtered
-/// design-token run <c>dotnet build</c> performs, which speaks to no database and must not start a
-/// container. Everything expensive stays behind <see cref="AuthorizationWorld.InstanceAsync"/>,
-/// exactly as <c>PostgresFixture</c> keeps the container behind its own lazy field.
-/// </para>
-/// </summary>
 public sealed class AuthorizationWorldFixture : IAsyncLifetime
 {
-    /// <inheritdoc />
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    /// <inheritdoc />
     public ValueTask DisposeAsync() => AuthorizationWorld.ShutdownAsync();
 }

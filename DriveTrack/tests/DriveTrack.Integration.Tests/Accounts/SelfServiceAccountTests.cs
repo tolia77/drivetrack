@@ -9,15 +9,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The self-service account I/O matrix over HTTP, against the real <c>Program.cs</c>
-/// pipeline with the real JWT scheme.
-/// <para>
-/// These claims are only true over the wire and against the schema. "The new password signs in and
-/// the old one does not" is a property of Identity's hasher reached through the whole adapter, and
-/// "a refused edit wrote nothing" is a property of one transaction that no unit test can observe.
-/// </para>
-/// </summary>
 public class SelfServiceAccountTests(PostgresFixture postgres)
 {
     [Fact]
@@ -48,9 +39,7 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         Assert.Equal("Яремчук", profile.GetProperty("lastName").GetString());
         Assert.Equal("+380671112233", profile.GetProperty("phoneNumber").GetString());
 
-        // Read back rather than trusted from the response: the phone number is written by mutating
-        // the tracked client row instead of through a repository member, so the response would carry
-        // the new value whether or not the commit ever wrote it.
+        // Read back: the phone number is set on the tracked row, so the response shows it even if nothing was committed.
         var stored = await GetAsync(client, token, subject.UserId, cancellationToken);
 
         Assert.Equal("Оксана", stored.GetProperty("firstName").GetString());
@@ -60,8 +49,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task A_body_naming_one_field_changes_one_field()
     {
-        // The point of absent-versus-null, over the wire: the last name and the phone number are
-        // not "unspecified" here, they are untouched.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -90,9 +77,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task A_caller_with_no_client_row_may_not_send_a_phone_number()
     {
-        // A dispatcher has no subtype row to store one in. Silently dropping the field would leave
-        // the caller believing something was saved, which is the failure Optional<T> exists to
-        // prevent - so it is refused, and the name in the same body goes with it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -117,7 +101,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
                 nameof(ErrorCode.COMMON_VALIDATION_FAILED),
                 error.GetProperty("code").GetString());
 
-            // The key is the name the caller sent, so a form can attach it to the input.
             var message = error.GetProperty("fields").GetProperty("phoneNumber")[0].GetString();
 
             Assert.False(string.IsNullOrWhiteSpace(message));
@@ -129,15 +112,12 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
 
         Assert.Equal("Ігор", stored.GetProperty("firstName").GetString());
 
-        // And there is no phone number on the profile of an account that has no row for one.
         Assert.Equal(JsonValueKind.Null, stored.GetProperty("phoneNumber").ValueKind);
     }
 
     [Fact]
     public async Task A_dispatcher_edits_their_own_name_without_mentioning_a_phone_number()
     {
-        // The other side of the rule above, and the one that would break if the screen sent the
-        // field as a present null rather than leaving it absent.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -225,13 +205,11 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
             await AdministrationApi.AssertFailureAsync(
                 response, ErrorCode.AUTH_FORBIDDEN, cancellationToken);
 
-            // Nothing disclosed by the refusal, not even the address it was addressed to.
             var body = await AdministrationApi.BodyAsync(response, cancellationToken);
 
             Assert.DoesNotContain(other.Email, body, StringComparison.Ordinal);
         }
 
-        // Nothing written either: the other account is exactly as it was.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, other.Email, AdministrationApi.Password, cancellationToken));
     }
@@ -277,7 +255,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         {
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-            // 204 forbids a body, and the envelope stops where HTTP does.
             Assert.Empty(await response.Content.ReadAsByteArrayAsync(cancellationToken));
         }
 
@@ -286,7 +263,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, "New-Passw0rd", cancellationToken));
 
-        // What landed is a hash, and the plaintext is nowhere in the row.
         Assert.Equal(
             0L,
             await AdministrationApi.CountAsync(
@@ -295,8 +271,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
                 $"id = {subject.UserId} AND password_hash LIKE '%New-Passw0rd%'",
                 cancellationToken));
 
-        // Revocation is not this route's job: the cookie and the bearer token key on the user id,
-        // so the session that made the change still works.
         var stored = await GetAsync(client, token, subject.UserId, cancellationToken);
 
         Assert.Equal(subject.Email, stored.GetProperty("email").GetString());
@@ -323,8 +297,7 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
             },
             cancellationToken))
         {
-            // 422 rather than 401: the caller is signed in, and it is one field of their request
-            // that was wrong. A 401 would reach the session-expiry boundary as an expired session.
+            // 422, not 401: a 401 would reach the session-expiry boundary as an expired session.
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             await AdministrationApi.AssertFailureAsync(
                 response, ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT, cancellationToken);
@@ -372,9 +345,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task A_new_password_below_the_policy_is_refused_and_the_account_still_signs_in()
     {
-        // The row that would be catastrophic to get wrong: SetPasswordAsync clears the stored hash
-        // before Identity computes the new one, so a refusal that reached a commit would leave an
-        // account nobody could sign in to.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -437,12 +407,7 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         Assert.False(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
 
-        // The user-name pair goes with the address, and the *normalized* column is the one that
-        // matters: `user_name_index` on normalized_user_name is the only unique index on this
-        // table's identity columns - `email_index` is declared without `unique` - so it is the whole
-        // race backstop behind EmailChange's friendly check. Deleting the normalizing assignment in
-        // SetEmailAsync leaves sign-in working and quietly removes that backstop, which is why it is
-        // asserted here rather than left to the human-readable column alone.
+        // The normalized user name matters: user_name_index is the only unique index, the race backstop for emails.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory,
             "asp_net_users",
@@ -454,7 +419,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
             $"id = {subject.UserId} AND normalized_user_name = '{replacement.ToUpperInvariant()}'",
             cancellationToken));
 
-        // Again, the session that made the change keeps working, with its email claim stale.
         Assert.Equal(
             replacement,
             (await GetAsync(client, token, subject.UserId, cancellationToken))
@@ -464,10 +428,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task The_address_a_change_vacated_can_be_claimed_by_a_new_account()
     {
-        // The claim the previous test cannot make on its own. `user_name_index` on
-        // normalized_user_name is unique, so an account that changed its address while leaving its
-        // user name behind would hold the old address hostage for ever - registration with it would
-        // hit the index and answer 409, and nothing else in the suite would notice.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -483,8 +443,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
-        // Registered by hand rather than through the helper, because the address is the point: it
-        // has to be the exact one the change let go of.
         using var registration = await AdministrationApi.SendAsync(
             client,
             HttpMethod.Post,
@@ -514,11 +472,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task An_admin_edits_another_user_through_the_same_self_service_routes()
     {
-        // "An admin satisfies every check" lives inside AccessGuard, once, so RequireSelf already
-        // reads as "the user themselves, or an admin". That is the stated reason there is no
-        // second guard member - and it is untested unless an admin token actually drives these
-        // routes. It is also the only route that reaches a dispatcher: /api/clients refuses a
-        // non-client id as absent.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -579,18 +532,16 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
                 response, ErrorCode.AUTH_EMAIL_ALREADY_IN_USE, cancellationToken);
         }
 
-        // Neither account moved.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, other.Email, AdministrationApi.Password, cancellationToken));
     }
 
+    // EmailExistsAsync is true for the caller's own address, so the unchanged case must be checked first.
     [Fact]
     public async Task Sending_the_address_the_account_already_holds_is_not_a_conflict()
     {
-        // EmailExistsAsync answers true for the caller's own address, so saving a form without
-        // touching the box would 409 if the unchanged case were not checked first.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -605,8 +556,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-            // The stored spelling, not the caller's: re-casing an address is not a change this
-            // system makes, so nothing was written.
             Assert.Equal(
                 subject.Email,
                 (await AdministrationApi.ReadAsync(response, cancellationToken))
@@ -650,8 +599,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task An_admin_changes_a_client_address_through_the_edit_they_already_perform()
     {
-        // The administrator half of changing an email. RequireSelf reads as "the user themselves,
-        // or an admin", so the same guard answers both halves and there is no second member for it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -678,7 +625,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
             Assert.Equal("Оксана", updated.GetProperty("firstName").GetString());
         }
 
-        // One transaction: the name, the address and the password all landed.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, replacement, "New-Passw0rd", cancellationToken));
         Assert.False(await AdministrationApi.CanSignInAsync(
@@ -688,8 +634,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task An_admin_edit_naming_a_taken_address_writes_nothing_at_all()
     {
-        // The half that is easy to miss: the name in the same body must not survive the refusal,
-        // because the whole edit is one unit of work.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -721,16 +665,11 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
         Assert.Equal(subject.Email, stored.GetProperty("email").GetString());
     }
 
+    // SetPasswordAsync nulls the hash before the email conflict is raised; a commit in that window would
+    // leave the account with no password.
     [Fact]
     public async Task An_admin_edit_refused_after_the_password_was_staged_leaves_the_old_one_working()
     {
-        // The one window the code itself calls dangerous. SetPasswordAsync nulls the tracked hash
-        // before AddPasswordAsync computes the new one, and in ClientAdministrationService the email
-        // conflict is raised *after* that call - so between the two the account has no password at
-        // all. Committing there would store the null and leave an account nobody can sign in to.
-        //
-        // The test that sends only a name and an address never enters that window, which is why this
-        // one sends both a password and a taken address.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -752,15 +691,11 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
                 response, ErrorCode.AUTH_EMAIL_ALREADY_IN_USE, cancellationToken);
         }
 
-        // The account still has a password, and it is the old one: the transaction rolled back over
-        // the cleared hash as well as over the name.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
         Assert.False(await AdministrationApi.CanSignInAsync(
             client, subject.Email, "New-Passw0rd", cancellationToken));
 
-        // Read outside EF, because "the column is not null" is a claim about the row rather than
-        // about what Identity chose to answer.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory,
             "asp_net_users",
@@ -781,11 +716,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task An_id_no_account_holds_is_a_404_on_every_one_of_the_three_routes()
     {
-        // The branch only an administrator can reach: RequireSelf refuses everybody else before the
-        // id is ever looked up, which is why a stranger gets 403 and not 404 (no enumeration). For an
-        // admin the guard passes, so the null check three lines down is the whole answer - and until
-        // now nothing drove it. Ordered as it is, a missing row is a 404; ordered the other way it
-        // would be a NullReferenceException inside a 500.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -831,12 +761,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task A_padded_address_is_stored_trimmed_rather_than_refused()
     {
-        // ChangeEmailAsync trims before it validates, and the comment there calls the ordering
-        // load-bearing: validate the raw string and an address of exactly the maximum length with a
-        // trailing space is refused on this path while the administrator's path, which trims as it
-        // merges, accepts it. Nothing asserted either half of that. This drives the trim end to end -
-        // the padding never reaches the column, and the address that comes back is the one that
-        // signs in.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -858,8 +782,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
                     .GetProperty("data").GetProperty("email").GetString());
         }
 
-        // The stored value, not only the echoed one: a padded address written to the column would
-        // sign in under neither spelling.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, replacement, AdministrationApi.Password, cancellationToken));
     }
@@ -867,9 +789,6 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     [Fact]
     public async Task A_padded_profile_edit_is_stored_trimmed()
     {
-        // UpdateProfileAsync trims as it merges, before the validator runs, so the padded phone
-        // number is judged as the E.164 string it becomes rather than refused for its spaces - and
-        // what reaches the columns is the trimmed value, not the padding.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -899,11 +818,7 @@ public class SelfServiceAccountTests(PostgresFixture postgres)
     private static string Route(int userId) =>
         "/api/users/" + userId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>
-    /// A body written out by hand, because an anonymous object cannot express "this property is
-    /// present and its value is null" once the serializer has been told to skip nulls — and that is
-    /// precisely the request under test.
-    /// </summary>
+    // Hand-written JSON: the serializer skips nulls, so an anonymous object cannot send a present null.
     private static async Task<HttpResponseMessage> SendRawAsync(
         HttpClient client,
         HttpMethod method,

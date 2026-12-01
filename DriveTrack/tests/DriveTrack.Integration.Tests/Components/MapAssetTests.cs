@@ -5,15 +5,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// Leaflet 1.9.4, vendored and pinned.
-/// <para>
-/// There is no front-end package manager here, so "pinned" has to mean something a build can check.
-/// The banner in the shipped file is the version, the paths the module names are the vendored ones,
-/// and no CDN host appears anywhere — a map that fetched its library over the public internet would
-/// work on a developer's machine and show a blank rectangle in a network the customer controls.
-/// </para>
-/// </summary>
 public class MapAssetTests
 {
     private static string LeafletDirectory { get; } = Path.Combine(
@@ -29,8 +20,6 @@ public class MapAssetTests
     [InlineData("images/marker-shadow.png")]
     public void The_vendored_asset_is_on_disk(string relativePath)
     {
-        // The images are named individually because Leaflet asks for them by name at run time: a
-        // missing marker-icon-2x.png is a broken image on a retina screen and nothing anywhere else.
         var file = new FileInfo(Path.Combine(LeafletDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
 
         Assert.True(file.Exists, $"Leaflet asset '{relativePath}' is missing from wwwroot/lib/leaflet/.");
@@ -51,8 +40,7 @@ public class MapAssetTests
         Assert.True(banner.Success, "The vendored Leaflet bundle carries no version banner.");
         Assert.Equal("1.9.4", banner.Groups["version"].Value);
 
-        // Vendored verbatim except for the source map reference: shipping a sourceMappingURL for a
-        // file that is not there produces a 404 in every developer's console.
+        // The source map reference is stripped: it points at a file that is not shipped.
         Assert.DoesNotContain("sourceMappingURL", bundle, StringComparison.Ordinal);
     }
 
@@ -74,9 +62,8 @@ public class MapAssetTests
     [Fact]
     public void The_stylesheet_is_injected_at_run_time_so_the_shell_keeps_two_links()
     {
-        // DesignTokenTests pins App.razor to exactly two <link rel="stylesheet"> elements, and
-        // folding leaflet.css into app.scss would drag its relative url(images/...) references into
-        // wwwroot/css/, which is git-ignored Sass output. Injecting it is what reconciles the two.
+        // App.razor is pinned to two stylesheets, and bundling leaflet.css into app.scss would break
+        // its relative url(images/...), so the module injects it.
         var module = SharedMarkup.ReadShared("DtMap.razor.js");
         var shell = SharedMarkup.ReadComponent("App.razor");
 
@@ -89,15 +76,10 @@ public class MapAssetTests
     [InlineData("Shared/DesignSystem/DtDialog.razor", "Components/Shared/DesignSystem/DtDialog.razor.js")]
     [InlineData("Shared/DesignSystem/DtFailureBanner.razor", "Components/Shared/DesignSystem/DtFailureBanner.razor.js")]
     [InlineData("Shared/DesignSystem/DtMap.razor", "Components/Shared/DesignSystem/DtMap.razor.js")]
-    // The proof-capture pair. The signature pad is a shared component like the two above it; the
-    // capture panel is a screen, which is why the component argument is a path under Components/
-    // rather than a bare file name - a collocated module is not a privilege of Components/Shared/.
     [InlineData("Shared/DesignSystem/DtSignaturePad.razor", "Components/Shared/DesignSystem/DtSignaturePad.razor.js")]
     [InlineData("Pages/Deliveries/Proof/ProofCapture.razor", "Components/Pages/Deliveries/Proof/ProofCapture.razor.js")]
     public void The_component_imports_the_module_at_the_path_that_is_served(string component, string served)
     {
-        // The served route above and the string the component hands to import() have to be the
-        // same path. They are written in two files and nothing else compares them.
         var source = SharedMarkup.ReadComponent(component.Split('/'));
 
         Assert.Contains($"private const string ModulePath = \"./{served}\";", source, StringComparison.Ordinal);
@@ -106,10 +88,7 @@ public class MapAssetTests
     [Fact]
     public void The_vendored_stylesheet_keeps_its_own_image_paths()
     {
-        // Served from beside the images, so `url(images/marker-icon.png)` in Leaflet's own CSS
-        // resolves. This is the reason the file lives in wwwroot/lib/leaflet/ rather than anywhere
-        // more convenient - and wwwroot is also the one tree the token scan never reads, which is
-        // what makes shipping third-party CSS unmodified safe here and nowhere else.
+        // Beside the images, so Leaflet's relative url(images/...) resolves.
         var stylesheet = File.ReadAllText(Path.Combine(LeafletDirectory, "leaflet.css"));
 
         Assert.Contains("images/", stylesheet, StringComparison.Ordinal);
@@ -117,32 +96,15 @@ public class MapAssetTests
     }
 }
 
-/// <summary>
-/// The other half of vendoring, and of the two collocated modules: an asset has to be
-/// <em>served</em>, not merely present.
-/// <para>
-/// Everything above reads the developer's disk. None of it would notice the file being excluded
-/// from the static web asset manifest, which is how it actually reaches a browser — the same gap
-/// <c>ThemeDeliveryTests</c> exists to close for the compiled theme.
-/// </para>
-/// </summary>
 public class MapAssetDeliveryTests(PostgresFixture postgres)
 {
     [Theory]
     [InlineData("lib/leaflet/leaflet.css")]
     [InlineData("lib/leaflet/leaflet-src.esm.js")]
     [InlineData("lib/leaflet/images/marker-icon.png")]
-    // The collocated modules the two components import at run time. Reading them off disk proves
-    // they were written; only fetching them proves they are reachable at the path the component
-    // asks for. Rename either file - or drop it from the static asset manifest - and every dialog
-    // and every map is dead on arrival with the rest of this class still green.
     [InlineData("Components/Shared/DesignSystem/DtDialog.razor.js")]
     [InlineData("Components/Shared/DesignSystem/DtFailureBanner.razor.js")]
     [InlineData("Components/Shared/DesignSystem/DtMap.razor.js")]
-    // The proof-capture pair, for the same reason and with a sharper consequence: a signature pad
-    // that cannot import its module is a canvas nobody can draw on, and a capture panel that cannot
-    // import its own reads no coordinates - so proof capture becomes impossible, silently, with
-    // every other test in the solution still green.
     [InlineData("Components/Shared/DesignSystem/DtSignaturePad.razor.js")]
     [InlineData("Components/Pages/Deliveries/Proof/ProofCapture.razor.js")]
     public async Task The_vendored_asset_is_served(string path)

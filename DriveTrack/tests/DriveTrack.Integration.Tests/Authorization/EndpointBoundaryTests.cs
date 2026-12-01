@@ -8,23 +8,8 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Authorization;
 
-/// <summary>
-/// The role half of the sweep: every REST endpoint, every role, and the refusal each one owes.
-/// <para>
-/// Asserted through the response envelope rather than on the status code alone. A 403 whose body is
-/// empty, or an HTML page, or a framework problem-details document is a refusal no client can act
-/// on and no localized catalogue has a message for — and it is exactly what a missing suppression
-/// or a mis-wired authentication event produces, which is a failure the status code cannot see.
-/// </para>
-/// <para>
-/// Every request here is one the sweep expects to be refused, except the one probe per row, which
-/// is shaped so that passing authorization still cannot write. That is what lets the whole
-/// namespace share <see cref="AuthorizationWorld"/>.
-/// </para>
-/// </summary>
 public class EndpointBoundaryTests(PostgresFixture postgres)
 {
-    /// <summary>Every guarded row, by key. The two public ones are asserted separately.</summary>
     public static TheoryData<string> Guarded
     {
         get
@@ -40,7 +25,6 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
         }
     }
 
-    /// <summary>Every (row, role) pair the matrix says must be refused.</summary>
     public static TheoryData<string, string> Refusals
     {
         get
@@ -59,7 +43,6 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
         }
     }
 
-    /// <summary>Every guarded row, for the one caller that is allowed to reach past the guard.</summary>
     public static TheoryData<string> Probes => Guarded;
 
     [Theory]
@@ -105,12 +88,7 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
     [MemberData(nameof(Probes))]
     public async Task Every_allowed_caller_reaches_past_the_guard(string key)
     {
-        // The other direction, and the reason the two above are not vacuous: a route that refused
-        // everybody would pass every assertion in this file without the boundary being anywhere.
-        //
-        // Every allowed role, not one of them. On a {Admin, Dispatcher} row a single probe as the
-        // admin leaves the dispatcher in neither set - not refused, not probed - so a regression
-        // that started answering dispatchers 403 would pass the whole sweep in silence.
+        // Every allowed role, not just one: otherwise a role in neither set could start failing unnoticed.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
         var row = EndpointMatrix.Resolve(key);
@@ -132,9 +110,7 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
                 $"{row.Key} refused {role}, which the matrix says is allowed to use it "
                     + $"(status {(int)response.StatusCode}).");
 
-            // A route that threw is not a route that let the caller through. Without this, a probe
-            // shaped to land on a 404 would go on "passing" the moment that path started faulting,
-            // and the sweep would report a 500 as a boundary in good order.
+            // A 500 is not a pass: the probe must reach past the guard, not into a fault.
             Assert.True(
                 (int)response.StatusCode < 500,
                 $"{row.Key} answered {role} with status {(int)response.StatusCode}, so what the "
@@ -145,11 +121,6 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task The_two_public_routes_answer_an_anonymous_caller_about_what_they_sent()
     {
-        // Registering and signing in are the operations a caller performs before they have
-        // credentials to be judged on. Neither body is legal, so both answer 422
-        // COMMON_VALIDATION_FAILED - which is the point, and is why this asserts the code rather
-        // than merely "not 401 and not 403": the refusal they get is about what they sent, never
-        // about who they are.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -169,14 +140,7 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task Replaying_every_refusal_inserts_and_deletes_no_row_in_any_table()
     {
-        // Half of "and the action does not occur", and only half: COUNT(*) sees an insert and a
-        // delete that should not have happened, and cannot see an update - a 403 answered after a
-        // column was written leaves the count exactly where it was. The content-level half is
-        // OwnershipBoundaryTests', which reads the shift, the review and the delivery's status back
-        // through dispatch's own routes on either side of the refusal.
-        //
-        // Counted over every table in the schema rather than a remembered list, so a capability
-        // that lands with a table of its own is covered without anyone editing this.
+        // COUNT(*) cannot see updates; OwnershipBoundaryTests reads content back for that half.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -205,9 +169,7 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
 
         var after = await world.RowCountsAsync(cancellationToken);
 
-        // Over the union of both snapshots rather than over the first one: walking `before` alone
-        // can only see a table it already knew about, so a table that appeared between the two
-        // would be compared against nothing and the assertion would pass without looking at it.
+        // Over the union of both snapshots, so a table that appeared in between is compared too.
         var changed = before.Keys
             .Union(after.Keys, StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -220,10 +182,6 @@ public class EndpointBoundaryTests(PostgresFixture postgres)
         Assert.Empty(changed);
     }
 
-    /// <summary>
-    /// A table's count in one snapshot, rendered so a table present in only one of them reads as
-    /// the absence it is rather than as a zero somebody has to interpret.
-    /// </summary>
     private static string Count(IReadOnlyDictionary<string, long> snapshot, string table) =>
         snapshot.TryGetValue(table, out var count)
             ? count.ToString(CultureInfo.InvariantCulture)

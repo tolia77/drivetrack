@@ -9,30 +9,11 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Reviews;
 
-/// <summary>
-/// The per-driver rating, derived on demand from the reviews and stored nowhere.
-/// <para>
-/// This is the original system's named defect. Ratings existed per review and were aggregated
-/// nowhere, so there was no such thing as a driver's standing — and the fix that first suggests
-/// itself, a column on <c>drivers</c>, is a second answer that goes stale the moment a review is
-/// written, edited or deleted. So the assertions here are as much about the <em>absence</em> of a
-/// stored figure as about the arithmetic: the aggregate moves with every write to the reviews, and
-/// nobody had to remember to update anything.
-/// </para>
-/// <para>
-/// Asserted over the driver roster because that is where a dispatcher reads it, and because the
-/// roster is the boundary the single-owner rule draws: the Drivers capability asks the Reviews
-/// capability, which is the only reader of <c>reviews</c>.
-/// </para>
-/// </summary>
 public class DriverRatingTests(PostgresFixture postgres)
 {
     [Fact]
     public async Task A_drivers_rating_is_the_mean_of_every_review_of_their_deliveries()
     {
-        // The matrix's arithmetic row: reviews of 5, 4 and 3 average to 4, which reads as
-        // favourable - and the count travels with it, because an average of one review and an
-        // average of fifty are different claims about the same number.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -49,11 +30,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_mean_that_is_not_a_whole_number_reaches_the_roster_unrounded()
     {
-        // Every other arithmetic case here averages to a whole number, so rounding or truncating
-        // the mean in the grouped query would ship green and the headline figure would be
-        // pinned by nothing. Five and four is 4.5, and 4.5 is what /api/drivers has to say: the
-        // aggregate is a number, and deciding how many of its digits a reader sees is the screen's
-        // job rather than the query's.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -70,14 +46,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_way_of_reading_one_driver_carries_the_same_standing()
     {
-        // The roster is not the only payload a DriverSummary leaves by. A single-driver read and
-        // the answer to an edit are built by different methods, and either could have been left
-        // filling the two fields with null and zero - the whole suite would stay green while a
-        // dispatcher who opened one driver saw a rated one as unrated.
-        //
-        // The on-duty flag is the same shape of claim and is checked alongside: it is derived per
-        // read through another capability, so hardcoding false in either of the two methods below
-        // would regress two of the three payloads undetected.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -85,8 +53,7 @@ public class DriverRatingTests(PostgresFixture postgres)
         var dispatcher = await DeliveryApi.DispatcherAsync(factory, client, cancellationToken);
         var driverId = await ReviewedAsync(client, dispatcher, cancellationToken, 5, 4, 3);
 
-        // Started by dispatch rather than by the driver, because the reviewed driver's token is not
-        // what this suite carries around - and the guard lets dispatch put anybody on duty.
+        // Started by dispatch: the guard lets dispatch put anybody on duty, and the driver's token is not at hand.
         await ShiftApi.StartedAsync(client, dispatcher, driverId, cancellationToken);
 
         var roster = await DriverAsync(client, dispatcher, driverId, cancellationToken);
@@ -114,8 +81,6 @@ public class DriverRatingTests(PostgresFixture postgres)
                 payload.GetProperty("onDuty").GetBoolean());
         }
 
-        // A licence-only edit touches no review, so the payload it answers has to carry the
-        // standing the driver already held - a null here would read as "nobody has reviewed them".
         using (var edited = await FleetApi.SendAsync(
                    client,
                    HttpMethod.Put,
@@ -132,8 +97,6 @@ public class DriverRatingTests(PostgresFixture postgres)
             Assert.Equal(4d, payload.GetProperty("rating").GetDouble());
             Assert.Equal(3, payload.GetProperty("reviewCount").GetInt32());
 
-            // Nor does a licence edit end anybody's shift, so the payload it answers carries the
-            // flag the driver already held.
             Assert.True(payload.GetProperty("onDuty").GetBoolean());
         }
     }
@@ -141,9 +104,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_driver_nobody_has_reviewed_has_no_rating_rather_than_a_zero()
     {
-        // The row the whole nullable field exists for. A zero is a rating - the worst one the scale
-        // has - so mapping "nobody has said anything" onto it would sort an unrated driver below
-        // every rated one and put a complaint nobody made in front of a dispatcher.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -160,9 +120,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_driver_who_carried_an_unreviewed_delivery_still_has_no_rating()
     {
-        // The case a join written the other way round would get wrong: the driver has deliveries,
-        // and a LEFT JOIN answering a row of nulls would become an average of nothing. A driver is
-        // rated by the reviews that exist, not by the parcels they carried.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -179,8 +136,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task One_drivers_reviews_do_not_reach_another_drivers_rating()
     {
-        // The aggregate is grouped, and a grouping keyed wrongly - or dropped - would hand every
-        // driver the whole table's average. Two drivers with opposite reviews is what notices.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -203,10 +158,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task The_rating_follows_the_reviews_rather_than_being_stored_beside_them()
     {
-        // The derived rating as a behaviour rather than as a schema claim. The rating moves when a
-        // review is edited and again when it is deleted, and nothing in the product updates a
-        // driver row - which is the difference between "derived on demand" and "cached and
-        // hopefully refreshed".
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -240,7 +191,6 @@ public class DriverRatingTests(PostgresFixture postgres)
 
         var afterDelete = await DriverAsync(client, dispatcher, carried.Driver.DriverId, cancellationToken);
 
-        // Back to nothing, rather than back to a stale 5 or forward to a 0.
         Assert.Equal(JsonValueKind.Null, afterDelete.GetProperty("rating").ValueKind);
         Assert.Equal(0, afterDelete.GetProperty("reviewCount").GetInt32());
     }
@@ -248,21 +198,14 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task Deleting_a_reviewed_delivery_takes_its_review_out_of_the_drivers_standing()
     {
-        // The one path where the aggregate moves without anybody touching a review: deleting a
-        // delivery cascades from Delivery to Review, so the row simply stops existing. A stored
-        // average would have gone stale here and nothing in the product would have been asked to
-        // refresh it - which is the whole argument for deriving it, and the case the two
-        // edit-and-delete assertions above cannot make.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
 
         var dispatcher = await DeliveryApi.DispatcherAsync(factory, client, cancellationToken);
 
-        // Deleting a delivery is reserved to an administrator, so the delete goes through one.
         var admin = await FleetApi.TokenAsync(factory, client, UserRole.Admin, cancellationToken);
 
-        // One driver carrying two reviewed parcels, so deleting one leaves a standing to compare.
         var vehicleId = await DeliveryApi.VehicleAsync(client, dispatcher, 1_200m, cancellationToken);
         var driver = await DeliveryApi.DriverAsync(client, dispatcher, vehicleId, cancellationToken);
 
@@ -282,8 +225,7 @@ public class DriverRatingTests(PostgresFixture postgres)
                    body: null,
                    cancellationToken))
         {
-            // 200 rather than 204: the delivery route answers the envelope with a null payload,
-            // which is that controller's shape and not this test's business to change.
+            // 200, not 204: the delivery route answers an envelope with a null payload.
             Assert.Equal(System.Net.HttpStatusCode.OK, deleted.StatusCode);
         }
 
@@ -292,7 +234,6 @@ public class DriverRatingTests(PostgresFixture postgres)
         Assert.Equal(5d, after.GetProperty("rating").GetDouble());
         Assert.Equal(1, after.GetProperty("reviewCount").GetInt32());
 
-        // And the review really is gone rather than merely uncounted: the cascade removed the row.
         var remaining = await ReviewApi.RowsAsync(
             await ReviewApi.ListAsync(client, dispatcher, cancellationToken),
             cancellationToken);
@@ -303,12 +244,6 @@ public class DriverRatingTests(PostgresFixture postgres)
     [Fact]
     public async Task Deleting_a_driver_takes_their_reviews_out_of_every_standing()
     {
-        // The remaining way the aggregate moves without anybody touching a review, and the one the
-        // delivery-delete twin above cannot make: deleting a driver leaves their deliveries
-        // unassigned rather than deleting them, so the review survives its driver. Delivery's
-        // SetNull cascade is therefore the only path where a review that still exists stops
-        // counting towards anybody - and a stored average would have been left on a row that no
-        // longer exists.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -319,8 +254,6 @@ public class DriverRatingTests(PostgresFixture postgres)
         var leaving = await DeliveryApi.DriverAsync(client, dispatcher, vehicleId, cancellationToken);
         var orphaned = await ReviewedDeliveryAsync(client, dispatcher, leaving, 1, cancellationToken);
 
-        // A second driver, so "the standing is gone" is a claim about this driver's reviews rather
-        // than about the aggregate having stopped working.
         var stays = await ReviewedAsync(client, dispatcher, cancellationToken, 5);
 
         Assert.Equal(
@@ -342,8 +275,6 @@ public class DriverRatingTests(PostgresFixture postgres)
 
         var roster = await ReviewApi.DriverRosterAsync(client, dispatcher, cancellationToken);
 
-        // Gone from the roster, and their one-star verdict went with them rather than landing on
-        // whoever is left.
         Assert.DoesNotContain(roster, row => row.GetProperty("id").GetInt32() == leaving.DriverId);
 
         var remaining = Assert.Single(roster, row => row.GetProperty("id").GetInt32() == stays);
@@ -351,8 +282,6 @@ public class DriverRatingTests(PostgresFixture postgres)
         Assert.Equal(5d, remaining.GetProperty("rating").GetDouble());
         Assert.Equal(1, remaining.GetProperty("reviewCount").GetInt32());
 
-        // And the review itself is still there, still readable by a moderator, now naming no
-        // driver: the row outlived the person it was about, which is exactly what SetNull means.
         var reviews = await ReviewApi.RowsAsync(
             await ReviewApi.ListAsync(client, dispatcher, cancellationToken),
             cancellationToken);
@@ -366,16 +295,7 @@ public class DriverRatingTests(PostgresFixture postgres)
         Assert.Equal(JsonValueKind.Null, widowed.GetProperty("driver").ValueKind);
     }
 
-    /// <summary>
-    /// A driver who has carried one delivery per rating given, each reviewed by the client who
-    /// requested it.
-    /// </summary>
-    /// <remarks>
-    /// One delivery per review, because the schema allows exactly one review per delivery — which
-    /// is what makes "a driver with three reviews" three finished deliveries rather than three rows
-    /// against one. Every delivery goes to the same driver and a different client, since a client
-    /// may request as many deliveries as they like but may review each of them once.
-    /// </remarks>
+    // One delivery per review, each from a different client: the schema allows one review per delivery.
     private static async Task<int> ReviewedAsync(
         HttpClient client,
         string dispatcherToken,
@@ -393,14 +313,6 @@ public class DriverRatingTests(PostgresFixture postgres)
         return driver.DriverId;
     }
 
-    /// <summary>
-    /// One delivery carried by <paramref name="driver"/> from end to end and reviewed by the client
-    /// who requested it, answering the delivery's own id.
-    /// </summary>
-    /// <remarks>
-    /// A fresh client each time, because the schema allows one review per delivery and a client may
-    /// review only their own: one review therefore means one delivery and one requester.
-    /// </remarks>
     private static async Task<int> ReviewedDeliveryAsync(
         HttpClient client,
         string dispatcherToken,

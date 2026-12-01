@@ -13,35 +13,15 @@ using DriveTrack.Integration.Tests.Support;
 namespace DriveTrack.Integration.Tests.Authorization;
 
 /// <summary>
-/// Right role, wrong owner — the half of the boundary the role matrix cannot reach by construction.
-/// <para>
-/// <c>RequireScope</c>, <c>RequireShiftOwner</c>, <c>RequireReviewOwner</c> and
-/// <c>RequireAssignedDriver</c> all admit the caller's <em>role</em> and then refuse the caller's
-/// <em>row</em>. A table keyed on roles says a driver may change a delivery's status, which is true;
-/// what it cannot say is that this driver may not change <em>that</em> delivery's.
-/// </para>
-/// <para>
-/// <b>The refusal is not the same code everywhere, and that is the design.</b> The members that
-/// compare an owner id refuse with <c>AUTH_FORBIDDEN</c>. The members that answer a <em>scope</em>
-/// narrow in the query instead, so a row outside it is answered <c>COMMON_NOT_FOUND</c> — a client
-/// asking about somebody else's parcel gets the same answer as one asking about a parcel that never
-/// existed, which is the whole point of narrowing and a weaker disclosure than a 403 would be.
-/// Each case below says which it expects and why.
-/// </para>
-/// <para>
-/// Every attempt here is refused, so nothing in this file writes — which is what lets it run beside
-/// <c>EndpointBoundaryTests</c>' row-count snapshot. The "row unchanged" assertions read the state
-/// back through dispatch's own routes, before and after.
-/// </para>
+/// Right role, wrong owner. Owner-comparing guards refuse with AUTH_FORBIDDEN; scope-narrowing
+/// guards answer COMMON_NOT_FOUND, the same as a row that never existed. Nothing here writes.
 /// </summary>
 public class OwnershipBoundaryTests(PostgresFixture postgres)
 {
     [Fact]
     public async Task Another_driver_cannot_move_the_parcel_they_are_not_carrying()
     {
-        // The status write through RequireAssignedDriver: a null assignment never matches, and
-        // neither does another driver's. The status is read back because a 403 answered after the
-        // write would look identical on the wire.
+        // Read back: a 403 answered after the write would look identical on the wire.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -65,9 +45,7 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_driver_cannot_capture_the_proof_of_a_parcel_they_are_not_carrying()
     {
-        // The same predicate on the evidence. A second capture would be refused as a
-        // duplicate too, so the assertion is the code rather than the outcome: AUTH_FORBIDDEN says
-        // the guard stopped it, PROOF_ALREADY_CAPTURED would say the uniqueness rule did.
+        // Asserts the code: a duplicate capture would also be refused, but as PROOF_ALREADY_CAPTURED.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -84,19 +62,13 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
                 response, HttpStatusCode.Forbidden, ErrorCode.AUTH_FORBIDDEN, cancellationToken);
         }
 
-        // The read-back every other case in this file does, and the one this one was missing: a
-        // capture that stored its bytes and only then refused would leave the status assertion
-        // above green, and the row-count snapshot next door replays the matrix rather than this.
         Assert.Equal(before, await ProofAsync(world, cancellationToken));
     }
 
     [Fact]
     public async Task Another_driver_is_told_the_parcel_does_not_exist_rather_than_refused()
     {
-        // The three routes behind RequireScope. A driver's scope is their own rows, so the delivery
-        // is narrowed out of the query and the answer is the one a caller gets for a row that never
-        // existed. Asserting 404 here rather than 403 is the point: the weaker answer is the more
-        // private one, and a change to 403 would start disclosing that the row exists.
+        // 404, not 403, on purpose: the weaker answer discloses nothing about the row's existence.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -129,9 +101,6 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_client_reaches_neither_the_delivery_nor_its_proof()
     {
-        // Delivery and proof visibility from the other party's side. The own-deliveries list is
-        // narrowed rather than refused - a client with no deliveries has an empty list, not a 403 -
-        // so the claim is about what is in it.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -160,12 +129,7 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task The_owning_client_does_reach_their_own_delivery_and_its_proof()
     {
-        // The other direction, and the reason the refusals above are not vacuous: a route that
-        // answered 404 to everybody would satisfy every assertion in this file.
-        //
-        // Both halves of the refusal above, not just the proof. The own-deliveries list is the one
-        // that is narrowed rather than refused, so "the other client's parcel is not in it" is
-        // satisfied by a list that is empty for everybody - and only this read says it is not.
+        // The list is narrowed, not refused, so this read proves it is not simply empty for everybody.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -193,17 +157,11 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_stranger_cannot_fetch_the_signature_bytes_of_a_parcel_that_is_not_theirs()
     {
-        // GET /proof-assets/{id} is the one route by which stored bytes leave this system, and the
-        // endpoint matrix can only reach it at an id no row holds - where a 404 for everybody says
-        // nothing at all about a real asset. This is the same route at the captured signature.
-        //
-        // RequireScope narrows the asset query rather than comparing an owner, so a stranger is
-        // answered exactly as they would be for an asset that was never captured.
+        // The endpoint matrix only reaches this route at a missing id; this hits the real asset.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
-        // The owner first, so the refusals below are a decision rather than a broken route or an
-        // emptied store.
+        // The owner first, so the refusals below are a decision rather than a broken route.
         using (var owner = await ProofApi.AssetAsync(
                    world.Client, world.ProofAssetId, cancellationToken, token: world.ClientA.Token))
         {
@@ -224,9 +182,6 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_user_cannot_read_or_change_an_account_that_is_not_theirs()
     {
-        // RequireSelf, which the endpoint matrix reaches only at a user id nobody holds - where
-        // every role but the administrator is refused and there is no account to disclose anyway.
-        // This is the case that matters: a real account, and a signed-in caller who is not it.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -253,8 +208,7 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
                 response, HttpStatusCode.Forbidden, ErrorCode.AUTH_FORBIDDEN, cancellationToken);
         }
 
-        // And client A's credentials still work, which is the half a status code cannot give: a
-        // password change or an address change that had gone through would have ended exactly this.
+        // Client A can still sign in, so neither the password nor the email changed.
         await FleetApi.SignInAsync(
             world.Client, world.ClientA.Email, FleetApi.Password, cancellationToken);
     }
@@ -262,9 +216,7 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_driver_cannot_read_or_change_a_shift_that_is_not_theirs()
     {
-        // RequireShiftOwner compares DriverId? against DriverId? and refuses rather than narrows,
-        // so all four of these are 403 - including the read, which is the difference between this
-        // member and RequireShiftScope.
+        // RequireShiftOwner refuses rather than narrows, so even the read is a 403.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -302,16 +254,12 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
                 deleted, HttpStatusCode.Forbidden, ErrorCode.AUTH_FORBIDDEN, cancellationToken);
         }
 
-        // Still there, still open, still starting when it started.
         Assert.Equal(before, await ShiftAsync(world, cancellationToken));
     }
 
     [Fact]
     public async Task Another_client_cannot_edit_or_delete_a_review_they_did_not_write()
     {
-        // RequireReviewOwner: the author, or an administrator moderating. A second client is
-        // neither, and the comparison is ClientId? against ClientId? - so this is 403 rather than
-        // the 404 the scoped reads answer.
         var cancellationToken = TestContext.Current.CancellationToken;
         var world = await AuthorizationWorld.InstanceAsync(postgres.ConnectionString, cancellationToken);
 
@@ -346,7 +294,6 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
             "delivery_id = " + world.DeliveryId.ToString(CultureInfo.InvariantCulture),
             cancellationToken);
 
-    /// <summary>The shift as dispatch reads it, rendered as one string so a change of any field fails.</summary>
     private static async Task<string> ShiftAsync(
         AuthorizationWorld world,
         CancellationToken cancellationToken)
@@ -359,10 +306,6 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
         return (await FleetApi.DataAsync(response, cancellationToken)).GetRawText();
     }
 
-    /// <summary>
-    /// The proof as dispatch reads it, rendered as one string so a second signature, a changed
-    /// recipient or a new asset id all fail the comparison.
-    /// </summary>
     private static async Task<string> ProofAsync(
         AuthorizationWorld world,
         CancellationToken cancellationToken)
@@ -375,7 +318,6 @@ public class OwnershipBoundaryTests(PostgresFixture postgres)
         return (await FleetApi.DataAsync(response, cancellationToken)).GetRawText();
     }
 
-    /// <summary>The review as moderation reads it, for the same reason and in the same shape.</summary>
     private static async Task<string> ReviewAsync(
         AuthorizationWorld world,
         CancellationToken cancellationToken)

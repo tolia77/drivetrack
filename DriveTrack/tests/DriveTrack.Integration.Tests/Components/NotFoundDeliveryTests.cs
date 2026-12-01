@@ -5,15 +5,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The not-found page asserted over HTTP, the way <c>ThemeDeliveryTests</c> asserts the stylesheet.
-/// <para>
-/// Reading the page's source proves it exists; it does not prove an unrouted URL reaches it. That
-/// depends on <c>UseStatusCodePagesWithReExecute</c> and on the router's <c>NotFoundPage</c>, either
-/// of which can be removed without touching the page — and the symptom is a blank body, which is
-/// exactly what the baseline shipped and exactly what no source scan notices.
-/// </para>
-/// </summary>
 public class NotFoundDeliveryTests(PostgresFixture postgres)
 {
     [Fact]
@@ -31,22 +22,13 @@ public class NotFoundDeliveryTests(PostgresFixture postgres)
 
         Assert.False(string.IsNullOrWhiteSpace(body), "An unrouted URL returned an empty body.");
 
-        // Inside the shell, not instead of it: the navigation, the brand and the layout are still
-        // there, so a caller who mistyped a URL has somewhere to go from where they landed.
         Assert.Contains("<html", body, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("dt-nav__brand", body, StringComparison.Ordinal);
 
-        // The heading FocusOnNavigate looks for, and the way back.
         Assert.Contains("<h1", body, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(@"href=""/""", body, StringComparison.Ordinal);
 
-        // The page's own text, read from the catalogue rather than typed here: a test that spelled
-        // the Ukrainian out would have to be edited every time the wording is improved, which is how
-        // assertions get weakened instead of updated.
-        //
-        // Decoded first, because the framework's default HTML encoder escapes every non-Latin
-        // character to a numeric reference - the page really does say "Сторінку не знайдено", it
-        // just says it as `&#x421;&#x442;...` on the wire.
+        // Decoded first: the default encoder escapes every non-Latin character.
         var text = WebUtility.HtmlDecode(body);
 
         Assert.Contains(UiTextValue("NotFoundTitle"), text, StringComparison.Ordinal);

@@ -9,18 +9,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Deliveries;
 
-/// <summary>
-/// Address search over HTTP: the search behind the delivery form, and the two refusals that guard
-/// it.
-/// <para>
-/// The order of those refusals is the interesting part and is only visible from here. A driver who
-/// types two characters must be refused for being a driver, not told their query is too short —
-/// which means the guard runs before the validator — and a query that is too short must be refused
-/// before anything leaves the process, which means the validator runs before the port. Both are
-/// claims about sequence, and the fake geocoder's own record of what it was asked is what makes the
-/// second one assertable at all.
-/// </para>
-/// </summary>
 public class PlaceSearchTests(PostgresFixture postgres)
 {
     private static readonly GeocodedPlace[] Matches =
@@ -54,23 +42,18 @@ public class PlaceSearchTests(PostgresFixture postgres)
         Assert.Equal(2, places.Length);
         Assert.Equal(Matches[0].Address, places[0].GetProperty("address").GetString());
 
-        // The adapter's shape, not the port's: a match carries the same MapLocation a picker
-        // produces, so choosing one and clicking the map write the same field.
         var point = places[0].GetProperty("point");
 
         Assert.Equal(Matches[0].Latitude, point.GetProperty("latitude").GetDouble());
         Assert.Equal(Matches[0].Longitude, point.GetProperty("longitude").GetDouble());
 
-        // Trimmed on the way out, so a query typed with a trailing space is the same query.
         Assert.Equal(new[] { "Хрещатик" }, geocoder.Searched);
     }
 
     [Fact]
     public async Task An_administrator_gets_matches_for_the_reason_they_get_everything_else()
     {
-        // The guard says RequireRole(Dispatcher) and an admin satisfies every check by rule
-        // inside it. Asserted rather than assumed, because the alternative reading - dispatcher and
-        // nobody else - is the one a reader of the service would get from the method name alone.
+        // An admin passes RequireRole(Dispatcher) by rule.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };
@@ -92,13 +75,6 @@ public class PlaceSearchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_driver_is_refused_before_the_query_is_even_looked_at()
     {
-        // The guard before the validator. The caller sends a query that would pass validation, so
-        // the only thing that can refuse them is their role - and nothing reaches the port, which
-        // is what stops a public geocoder being spendable by anyone with a session.
-        //
-        // A driver alone. The rule the search follows is "may this caller compose a delivery"
-        // rather than a role list, and a driver composes nothing: they are a reader of the parcels
-        // they carry.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };
@@ -128,10 +104,6 @@ public class PlaceSearchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_client_gets_matches_because_their_own_request_form_sets_two_points()
     {
-        // The dispatcher-only reservation is gone, asserted where the search lives. The
-        // justification for dispatcher-only was "a client reads deliveries rather than composes
-        // them" - which stopped being true the moment /my-deliveries grew a request form with a
-        // pickup and a dropoff on it. Setting a location by typing is not reserved to any role.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };
@@ -159,9 +131,6 @@ public class PlaceSearchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_client_with_no_client_row_is_refused_rather_than_widened()
     {
-        // The missing-claim row, which the search inherits from the guard member it now asks. An
-        // account holding role Client with no clients row behind it cannot compose anything, and
-        // answering "go ahead" on the strength of a missing claim is the failure worth pinning.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };
@@ -210,9 +179,7 @@ public class PlaceSearchTests(PostgresFixture postgres)
     public async Task A_query_under_three_characters_is_refused_before_anything_leaves_the_process(
         string query)
     {
-        // Explicit validation in the core, and the reason the floor exists at all: without it a
-        // search box wired to `oninput` would be one outbound request per keystroke, which is both
-        // wasteful and the sort of traffic a public geocoder blocks outright.
+        // The minimum length stops one geocoder request per keystroke.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };
@@ -241,8 +208,6 @@ public class PlaceSearchTests(PostgresFixture postgres)
     [Fact]
     public async Task An_omitted_query_is_refused_like_a_blank_one()
     {
-        // The wire can leave the parameter out entirely, and the record has to carry that absence as
-        // far as the refusal rather than binding it to something the validator would accept.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var geocoder = new FakeGeocoder { Matches = Matches };

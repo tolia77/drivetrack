@@ -8,24 +8,13 @@ using ValidationException = DriveTrack.Application.Common.Errors.ValidationExcep
 
 namespace DriveTrack.Integration.Tests.Contract;
 
-/// <summary>
-/// Validation is a call an application service makes, not something an adapter pipeline does
-/// on its behalf.
-/// <para>
-/// That is a boundary, so it gets a boundary assertion as well as a behavioural one. The seam is
-/// only worth having while nothing else can reach a validator - the moment an MVC filter runs one,
-/// "authorize then validate" stops being a property of the operation pipeline and becomes a
-/// coincidence of middleware ordering.
-/// </para>
-/// </summary>
 public class ValidationTests
 {
     [Fact]
     public void The_seam_is_named_apart_from_FluentValidations_ValidateAndThrowAsync()
     {
-        // FluentValidation's own ValidateAndThrowAsync throws its own ValidationException - which
-        // carries no ErrorCode and so has no status. Sharing that name is what let a call bind to the
-        // wrong method, so the seam keeps a name of its own.
+        // FluentValidation's ValidateAndThrowAsync throws its own ValidationException with no ErrorCode, so
+        // ours has a distinct name.
         var ours = typeof(ValidatorExtensions).GetMethod(nameof(ValidatorExtensions.EnsureValidAsync));
 
         Assert.NotNull(ours);
@@ -46,8 +35,6 @@ public class ValidationTests
 
         Assert.Equal(ErrorCode.COMMON_VALIDATION_FAILED, failure.Code);
 
-        // One FieldError per failure, not one per request: a form that reports its errors one at a
-        // time is a form filled in as many times.
         Assert.Equal(
             ["Rating", "Title"],
             failure.FieldErrors.Select(field => field.Field).Order().ToArray());
@@ -67,8 +54,6 @@ public class ValidationTests
     [Fact]
     public async Task A_field_message_is_a_resource_key_the_catalogue_resolves()
     {
-        // The convention the adapter's field localization depends on: a validator states a key, not
-        // a sentence, so nothing it writes can reach a user untranslated.
         var cancellationToken = TestContext.Current.CancellationToken;
         var validator = new ProbeCommandValidator();
 
@@ -85,8 +70,6 @@ public class ValidationTests
     [Fact]
     public void Every_validator_in_the_application_assembly_resolves_from_AddApplication()
     {
-        // Discovery is from ApplicationAssembly.Assembly, so a validator added to the layer is
-        // registered by having been written - no second list to keep in step.
         var services = new ServiceCollection();
         services.AddApplication();
 
@@ -112,10 +95,8 @@ public class ValidationTests
     [Fact]
     public void The_discovery_seam_finds_the_validators_it_is_pointed_at()
     {
-        // This calls AddValidatorsFromAssembly directly rather than AddApplication, so it proves
-        // only that FluentValidation's discovery finds a validator in an assembly it is pointed at.
-        // Whether AddApplication points at the right one is the assertion above, over the
-        // validators actually living in DriveTrack.Application.
+        // Calls AddValidatorsFromAssembly directly, so it proves only discovery; the assembly AddApplication
+        // points at is asserted above.
         var services = new ServiceCollection();
         services.AddValidatorsFromAssembly(typeof(ProbeCommandValidator).Assembly);
 
@@ -127,8 +108,6 @@ public class ValidationTests
     [Fact]
     public void No_file_under_the_web_project_names_FluentValidation()
     {
-        // The validation boundary. The adapter must have no way to run a validator, which starts
-        // with it having no way to name one.
         var webDirectory = RepositoryLayout.ProjectDirectory("DriveTrack.Web");
 
         var offenders = Directory

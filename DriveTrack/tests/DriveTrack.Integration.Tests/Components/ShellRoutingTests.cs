@@ -3,10 +3,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// Pinned against regression: the shell's render mode, and the three
-/// dead-end surfaces a routed application needs before it has any screens at all.
-/// </summary>
 public class ShellRoutingTests
 {
     private static string WebProject => RepositoryLayout.ProjectDirectory("DriveTrack.Web");
@@ -14,9 +10,7 @@ public class ShellRoutingTests
     [Fact]
     public void The_shell_keeps_the_one_render_mode_with_prerendering_off()
     {
-        // Prerendering off is what keeps protected content out of the response: with it on, a
-        // protected page renders once statically before the circuit exists, and that pass is a
-        // response body.
+        // Prerendering off keeps protected content out of the response.
         var shell = SharedMarkup.ReadComponent("App.razor");
 
         Assert.Contains("new InteractiveServerRenderMode(prerender: false)", shell, StringComparison.Ordinal);
@@ -58,8 +52,6 @@ public class ShellRoutingTests
 
         Assert.Contains("<RedirectOnAuthFailure />", routes, StringComparison.Ordinal);
 
-        // The superseded component is gone rather than left beside its replacement: two redirects
-        // with different answers is worse than either.
         Assert.False(
             File.Exists(Path.Combine(
                 SharedMarkup.ComponentsDirectory, "Account", "RedirectToSignIn.razor")),
@@ -69,9 +61,6 @@ public class ShellRoutingTests
     [Fact]
     public void The_cookie_handler_sends_a_forbidden_caller_to_the_access_denied_page()
     {
-        // The handler's own forbidden path, which is a second door into the same failure: a caller
-        // refused by an [Authorize] attribute on a page goes through the route view, and one
-        // refused by the handler goes through this. Both have to arrive somewhere that says so.
         var program = File.ReadAllText(Path.Combine(WebProject, "Program.cs"));
 
         Assert.Contains(@"options.AccessDeniedPath = ""/access-denied"";", program, StringComparison.Ordinal);
@@ -81,10 +70,6 @@ public class ShellRoutingTests
     [Theory]
     [InlineData("NotFoundPage.razor", "/not-found")]
     [InlineData("AccessDeniedPage.razor", "/access-denied")]
-    // The third surface, which spent every round of this suite outside the theory because it had
-    // nothing to assert: the scaffold's error page had two headings, no link and no way back at
-    // all. It is the exact dead end the other two rows exist to forbid, and the only reason
-    // nothing caught it is that nobody named the file here.
     [InlineData("ErrorPage.razor", "/Error")]
     public void A_dead_end_page_has_a_heading_and_a_way_out(string fileName, string route)
     {
@@ -96,11 +81,9 @@ public class ShellRoutingTests
         // on a page without it a keyboard user keeps the focus the previous screen had.
         Assert.Contains("<h1", page, StringComparison.Ordinal);
 
-        // The way out. A dead end with no link back is what the baseline shipped.
         Assert.Contains("href=", page, StringComparison.Ordinal);
         Assert.Contains(@"@Localizer[""BackToHome""]", page, StringComparison.Ordinal);
 
-        // And it is labelled, not a bare arrow.
         Assert.Contains("<Icon Name=\"IconName.Back\" />", page, StringComparison.Ordinal);
     }
 
@@ -138,24 +121,9 @@ public class ShellRoutingTests
             @"id=""dt-landing-account-menu""[^>]*popover[^>]*>\s*<a\b[^>]*href=""/profile""",
             home);
 
-        // Every glyph on the page is a named one from the shared set, and there are
-        // twenty-five in the source. The brand mark twice, header and footer. The header's language
-        // menu is DtLanguageMenu's, and what it draws is its own. The account menu: the button's
-        // chevron and its fallback profile glyph, and its two items. The phone's menu: its button's
-        // glyph, and the four ways in it holds - My profile and sign out signed in, sign in and
-        // register signed out; the signed-in way in there is the WayIn fragment, already counted.
-        // The signed-in way in, drawn once as the dashboard's glyph and once as the profile's, and
-        // the visitor's sign in and register in the header, the hero and the closing band. The
-        // hero's three ticks. The three feature-card titles. The pictures are not counted here:
-        // they are components under Illustrations/, and what they draw is theirs.
-        //
-        // Stated as a count for the reason the navigation's is: an action drawn without a glyph is
-        // markup with nothing behind it, so a new one has to be a deliberate edit here rather than
-        // an empty box nobody notices.
+        // Every action carries a named glyph; adding one must update this count deliberately.
         Assert.Equal(25, SharedMarkup.Occurrences(home, "<Icon Name="));
 
-        // The signed-in branches read the role only behind the authenticated check, because
-        // ICurrentUser.Role throws for an anonymous visitor.
         Assert.Contains("@if (Caller.IsAuthenticated)", home, StringComparison.Ordinal);
         Assert.Contains("@if (!Caller.IsAuthenticated)", home, StringComparison.Ordinal);
     }

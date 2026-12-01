@@ -3,18 +3,8 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Architecture;
 
-/// <summary>
-/// The dependency direction is <c>Domain</c> → nothing, <c>Application</c> → Domain,
-/// <c>Infrastructure</c> → Application and Domain, <c>Web</c> → Application (plus the
-/// Infrastructure reference its composition root needs). An arrow not in that list is forbidden.
-/// <para>
-/// The declared graph is read from the project files because the C# compiler omits an
-/// assembly reference that no type actually uses — so compiled metadata can prove a
-/// reference is <em>absent</em> but not that a permitted one is <em>declared</em>. Both
-/// checks run: the project files pin the declared graph exactly, and compiled metadata
-/// confirms no forbidden assembly was linked in anyway.
-/// </para>
-/// </summary>
+// The compiler drops unused references from metadata, so the declared graph is read from the project
+// files; metadata then confirms no forbidden assembly was linked in anyway.
 public class LayeringTests
 {
     private const string Domain = "DriveTrack.Domain";
@@ -24,17 +14,14 @@ public class LayeringTests
 
     private static readonly string[] AllLayers = [Domain, Application, Infrastructure, Web];
 
-    /// <summary>Path, relative to the Web project, of the one file exempt from layering.</summary>
     private static readonly string CompositionRoot = "Program.cs";
 
-    /// <summary>The only project-to-project arrows the layering permits.</summary>
     private static readonly Dictionary<string, string[]> AllowedReferences = new()
     {
         [Domain] = [],
         [Application] = [Domain],
         [Infrastructure] = [Application, Domain],
-        // Domain as well as Application: DriveTrack.Web implements ICurrentUser, whose members are
-        // Domain identities, and its screens render UserRole. The arrow still points inward.
+        // Web needs Domain too: ICurrentUser's members are Domain identities.
         [Web] = [Application, Domain, Infrastructure],
     };
 
@@ -55,8 +42,6 @@ public class LayeringTests
     [Fact]
     public void Domain_carries_no_package_reference()
     {
-        // The root layer stays free of infrastructure concerns, which starts with taking
-        // no third-party dependency at all.
         var document = XDocument.Load(RepositoryLayout.ProjectFile(Domain));
 
         var packages = document.Descendants()
@@ -91,8 +76,6 @@ public class LayeringTests
     [Fact]
     public void Only_ProgramCs_in_Web_names_an_Infrastructure_namespace()
     {
-        // Web/Program.cs is the composition root and the single file allowed to know
-        // that Infrastructure exists.
         var webDirectory = RepositoryLayout.ProjectDirectory(Web);
 
         var offenders = new List<string>();
@@ -107,8 +90,7 @@ public class LayeringTests
         {
             var relative = Path.GetRelativePath(webDirectory, path);
 
-            // The exemption is the composition root at the project root, not any file that
-            // happens to be called Program.cs somewhere down the tree.
+            // Only the root Program.cs is exempt, not any file of that name further down.
             if (relative.Equals(CompositionRoot, StringComparison.Ordinal))
             {
                 continue;

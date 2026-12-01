@@ -5,22 +5,8 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Design;
 
-/// <summary>
-/// The design tokens delivered rather than merely declared.
-/// <para>
-/// Every other assertion about the theme reads it off the developer's disk: that
-/// <c>wwwroot/css/app.css</c> exists, that its text carries the right custom properties, that
-/// <c>App.razor</c>'s source links it. None of that is the actual claim. The
-/// stylesheet is build output - gitignored, produced by the Sass step, and reaching the browser
-/// only by way of the static web asset manifest and <c>MapStaticAssets</c>. Comment out that one
-/// call and every disk-reading test stays green while the application serves an unstyled page.
-/// </para>
-/// <para>
-/// So this asks the running application the question instead: fetch the shell, take the
-/// stylesheet it actually links, and fetch that. The href is fingerprinted at runtime, which is
-/// the other half of why it cannot be asserted from source.
-/// </para>
-/// </summary>
+// Asks the running app: the stylesheet is build output with a runtime-fingerprinted href, so reading
+// the disk cannot prove it is served.
 public class ThemeDeliveryTests(PostgresFixture postgres)
 {
     private static readonly Regex StylesheetHref = new(
@@ -56,8 +42,6 @@ public class ThemeDeliveryTests(PostgresFixture postgres)
 
         var theme = await themeResponse.Content.ReadAsStringAsync(cancellationToken);
 
-        // A semantic token rather than a `--bs-` one: this asserts OUR layer arrived, not merely
-        // that some stylesheet did.
         Assert.Contains("--dt-action-create", theme, StringComparison.Ordinal);
     }
 }

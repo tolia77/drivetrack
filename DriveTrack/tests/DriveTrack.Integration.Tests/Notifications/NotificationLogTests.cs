@@ -12,18 +12,8 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Notifications;
 
-/// <summary>
-/// The status-change email log's read side over HTTP: the log an administrator opens, and the three
-/// roles that cannot.
-/// <para>
-/// The rows are written the way the product writes them — two status changes through the real
-/// endpoint, drained through the real worker — rather than inserted by hand. A hand-written row
-/// would prove the query orders correctly and nothing about whether the system ever produces one.
-/// </para>
-/// </summary>
 public class NotificationLogTests(PostgresFixture postgres)
 {
-    /// <summary>The page size every assertion here is derived from, so none of them can drift.</summary>
     private const int Maximum = ListNotificationAttemptsQueryValidator.MaximumLimit;
 
     [Fact]
@@ -33,13 +23,8 @@ public class NotificationLogTests(PostgresFixture postgres)
 
         var sender = new FakeEmailSender();
 
-        // Stopped, so both attempts are stamped with the same instant and "newest first" can only
-        // come from the id. On the real clock the two rows are microseconds apart and the ordering
-        // this test is named for would hold with the tie-break deleted.
-        //
-        // Stopped at now rather than at a written-out date: the host issues its bearer tokens
-        // against this clock and the handler validates them against the real one, so a fixed instant
-        // far from the present would expire every token before it was used.
+        // Stopped, so both attempts share an instant and only the id tie-break can order them. Stopped at
+        // now, because the handler validates tokens against the real clock.
         var clock = new FixedTimeProvider(DateTimeOffset.UtcNow);
 
         await using var factory = await FleetApi.CreateAsync(
@@ -59,9 +44,6 @@ public class NotificationLogTests(PostgresFixture postgres)
             DeliveryApi.NewDelivery(clientId: customer.ClientId),
             cancellationToken);
 
-        // Two moves, so "newest first" is a claim with something to order. Drained between them,
-        // because the point is the order the rows were written in and not the order two racing
-        // workers happened to finish.
         await AdvanceAsync(client, dispatcher, deliveryId, DeliveryStatus.InTransit, cancellationToken);
         await OutboundPorts.DrainAsync(factory, cancellationToken);
 
@@ -78,9 +60,6 @@ public class NotificationLogTests(PostgresFixture postgres)
 
         Assert.Equal(2, rows.Length);
 
-        // Newest first. Both rows carry the stopped clock's instant, so the timestamp orders
-        // nothing here and the id tie-break is the only thing that can produce this order - which
-        // is the point: delete it from the repository and this assertion fails.
         Assert.Equal(
             rows[0].GetProperty("attemptedAt").GetString(),
             rows[1].GetProperty("attemptedAt").GetString());
@@ -92,7 +71,6 @@ public class NotificationLogTests(PostgresFixture postgres)
             Assert.Equal(deliveryId, row.GetProperty("deliveryId").GetInt32());
             Assert.Equal(customer.Email, row.GetProperty("recipient").GetString());
 
-            // Both enums cross the wire as their member names.
             Assert.Equal(
                 nameof(NotificationKind.StatusChange),
                 row.GetProperty("kind").GetString());
@@ -101,17 +79,12 @@ public class NotificationLogTests(PostgresFixture postgres)
                 row.GetProperty("outcome").GetString());
         }
 
-        // Two notices actually left, which is what the two rows are a record of.
         Assert.Equal(2, sender.Sent.Count);
     }
 
     [Fact]
     public async Task The_log_answers_one_page_and_the_offset_reaches_the_second()
     {
-        // Paging over the table that most needed it: it grows by a row per status change per
-        // delivery and nothing prunes it, so an unbounded read is the whole history materialised
-        // every time the screen is opened. A hundred and fifty rows is one full page and half of
-        // another, which is what makes both halves of the claim assertable.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -121,15 +94,10 @@ public class NotificationLogTests(PostgresFixture postgres)
 
         using var client = factory.CreateClient();
 
-        // Seeded through the context rather than over HTTP: a page and a half of status changes,
-        // each drained through the real worker, would make this a test of the runner's throughput.
-        // What is under test is where the OFFSET and the LIMIT go.
         var written = await SeedAttemptsAsync(factory, Maximum + (Maximum / 2), cancellationToken);
 
         var admin = await FleetApi.TokenAsync(factory, client, UserRole.Admin, cancellationToken);
 
-        // No query string at all: the omitted parameters take the controller's defaults rather than
-        // binding to zero, so this is the first full page and not an empty one.
         var first = await IdsAsync(client, admin, query: string.Empty, cancellationToken);
 
         Assert.Equal(Enumerable.Reverse(written).Take(Maximum), first);
@@ -140,19 +108,13 @@ public class NotificationLogTests(PostgresFixture postgres)
         Assert.Equal(Enumerable.Reverse(written).Skip(Maximum), second);
     }
 
+    // Maximum + 1 rather than a literal, so the case stays invalid if the maximum grows.
     [Theory]
     [InlineData(null, 0)]
     [InlineData(null, Maximum + 1)]
     [InlineData(-1, null)]
     public async Task A_page_outside_the_bounds_is_refused_before_any_query(int? offset, int? limit)
     {
-        // Paging is validated rather than passed through. A limit of zero is a refusal, not "give
-        // me nothing", which is also why the controller's parameters are nullable - and why each
-        // case sends only the parameter it is about, leaving the other one omitted.
-        //
-        // The over-limit case is Maximum + 1 rather than a literal: a hard-coded "101" would quietly
-        // become a valid page the day the maximum grew, and this theory would go on passing while
-        // asserting nothing.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         var query = string.Concat(
@@ -181,9 +143,6 @@ public class NotificationLogTests(PostgresFixture postgres)
     [Fact]
     public async Task A_dispatcher_is_refused_whatever_page_they_ask_for()
     {
-        // The guard runs before the validator, so a caller who may not read the log is told that
-        // rather than told their paging is wrong - including when their paging *is* wrong, which is
-        // the case that would otherwise leak "this route exists and your role got past it".
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -210,8 +169,6 @@ public class NotificationLogTests(PostgresFixture postgres)
     [Fact]
     public async Task An_empty_log_is_an_empty_list_rather_than_a_refusal()
     {
-        // A system that has notified nobody is the ordinary state of a fresh deployment, and the
-        // screen has to be able to say so.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -232,13 +189,6 @@ public class NotificationLogTests(PostgresFixture postgres)
     [Fact]
     public async Task Nobody_but_an_administrator_can_reach_the_log()
     {
-        // The navigation hides the link from three roles, and this is the decision the
-        // hiding is a convenience for. A dispatcher reaches it by typing the address, and the guard
-        // inside the service is what answers - not the missing menu entry.
-        //
-        // A dispatcher is the case worth naming: an admin satisfies every role check, so
-        // RequireRole(Dispatcher) would have admitted them, and the service says
-        // RequireRole(Admin) precisely so it does not.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -267,8 +217,6 @@ public class NotificationLogTests(PostgresFixture postgres)
     [Fact]
     public async Task An_anonymous_caller_is_told_to_sign_in_rather_than_refused()
     {
-        // No session and the wrong session are different failures, and the caller's next move
-        // differs with them.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -301,9 +249,7 @@ public class NotificationLogTests(PostgresFixture postgres)
             status,
             cancellationToken,
 
-            // Delivered needs a proof or a note, and this suite is about what the notice
-            // records rather than about how a delivery is closed. The note is the arm that needs no
-            // object store.
+            // Delivered needs a proof or a note; the note needs no object store.
             note: status == DeliveryStatus.Delivered ? "Передано отримувачу" : null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -322,7 +268,6 @@ public class NotificationLogTests(PostgresFixture postgres)
             body: null,
             cancellationToken);
 
-    /// <summary>The ids on one page of the log, in the order the route answered them.</summary>
     private static async Task<int[]> IdsAsync(
         HttpClient client,
         string token,
@@ -341,10 +286,6 @@ public class NotificationLogTests(PostgresFixture postgres)
         ];
     }
 
-    /// <summary>
-    /// Saves <paramref name="count"/> attempts against one delivery and answers their row ids in
-    /// the order they were written — which is the reverse of the order the log reads them back in.
-    /// </summary>
     private static async Task<IReadOnlyList<int>> SeedAttemptsAsync(
         ApiFactory factory,
         int count,
@@ -357,11 +298,8 @@ public class NotificationLogTests(PostgresFixture postgres)
 
         context.Deliveries.Add(delivery);
 
-        // One round trip: the id the attempts need is assigned by this save.
         await context.SaveChangesAsync(cancellationToken);
 
-        // A minute apart, so the timestamp and the id agree on the order and neither one alone is
-        // carrying the assertion. The tie-break has its own test above, on rows sharing an instant.
         var start = new DateTimeOffset(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
 
         var attempts = Enumerable

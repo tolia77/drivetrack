@@ -10,15 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The schema's invariants, each proved by attempting the write that must be refused and reading
-/// the SQLSTATE and constraint name the database answers with.
-/// <para>
-/// Every one of these could have been an <c>if</c> in a service, and in the original several
-/// were — which is precisely why they are here. A check that runs before the insert is defeated
-/// by a second request running the same check at the same moment; a constraint is not.
-/// </para>
-/// </summary>
+// A check before the insert loses to a concurrent request running the same check; a constraint does not.
 public class SchemaConstraintTests(PostgresFixture postgres)
 {
     private const string UniqueViolation = "23505";
@@ -132,8 +124,7 @@ public class SchemaConstraintTests(PostgresFixture postgres)
 
         await using var context = await database.CreateContextAsync(cancellationToken);
 
-        // The filter is what makes the one-to-one index survive contact with reality: without
-        // it, the second unassigned driver would collide on a NULL.
+        // Without the filter, the second unassigned driver would collide on NULL.
         await Seed.DriverAsync(context, cancellationToken);
         await Seed.DriverAsync(context, cancellationToken);
 
@@ -150,9 +141,6 @@ public class SchemaConstraintTests(PostgresFixture postgres)
 
         var client = await Seed.ClientAsync(context, cancellationToken);
 
-        // One subtype row per user. The typed-identity separation only means anything if the
-        // mapping from a user to its client row is a function; two rows would make "the caller's
-        // ClientId" ambiguous at exactly the point an ownership check reads it.
         await using var second = await database.CreateContextAsync(cancellationToken);
         second.Clients.Add(new Client { UserId = client.UserId, PhoneNumber = "+380440000000" });
 
@@ -205,8 +193,7 @@ public class SchemaConstraintTests(PostgresFixture postgres)
         context.UserRoles.Add(new IdentityUserRole<int> { UserId = user.Id, RoleId = driverRole.Id });
         await context.SaveChangesAsync(cancellationToken);
 
-        // Two different roles, so the composite primary key is satisfied and the only thing that
-        // can refuse the row is the one-role-per-user unique index.
+        // Two different roles, so only the one-role-per-user unique index can refuse the row.
         await using var second = await database.CreateContextAsync(cancellationToken);
         second.UserRoles.Add(new IdentityUserRole<int> { UserId = user.Id, RoleId = dispatcherRole.Id });
 
@@ -285,8 +272,7 @@ public class SchemaConstraintTests(PostgresFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
-        // Equal bounds: the boundary case, and the one an "earliest <= latest" check would let
-        // through as a window nothing can be delivered inside.
+        // Equal bounds: a window nothing can be delivered inside, which "earliest <= latest" would allow.
         await using var equalBounds = await database.CreateContextAsync(cancellationToken);
         equalBounds.Deliveries.Add(Seed.NewDelivery(
             windowEarliestAt: Seed.Instant, windowLatestAt: Seed.Instant));
@@ -314,7 +300,6 @@ public class SchemaConstraintTests(PostgresFixture postgres)
 
         await using var context = await database.CreateContextAsync(cancellationToken);
 
-        // Either bound may stand alone, and both may be absent.
         context.Deliveries.Add(Seed.NewDelivery());
         context.Deliveries.Add(Seed.NewDelivery(windowEarliestAt: Seed.Instant));
         context.Deliveries.Add(Seed.NewDelivery(windowLatestAt: Seed.Instant));

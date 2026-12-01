@@ -10,20 +10,14 @@ using DriveTrack.Infrastructure.Persistence;
 
 namespace DriveTrack.Integration.Tests.Support;
 
-/// <summary>
-/// Minimal, valid rows for the tests that need something to attach a constraint violation to.
-/// Everything here is the legal shape; each test breaks exactly one rule of its own.
-/// </summary>
 internal static class Seed
 {
-    /// <summary>A fixed instant at offset zero — the only offset storage permits.</summary>
+    // Offset zero: the only offset storage permits.
     public static readonly DateTimeOffset Instant = new(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>A location with no resolved address, which is the state every location starts in.</summary>
     public static Location Location(double latitude = 50.4501, double longitude = 30.5234) =>
         new(latitude, longitude, null, null);
 
-    /// <summary>Creates and saves an application user with a unique name and email.</summary>
     public static async Task<ApplicationUser> UserAsync(
         AppDbContext context,
         CancellationToken cancellationToken)
@@ -47,7 +41,6 @@ internal static class Seed
         return user;
     }
 
-    /// <summary>Creates and saves a client, with the user it needs.</summary>
     public static async Task<Client> ClientAsync(
         AppDbContext context,
         CancellationToken cancellationToken)
@@ -66,7 +59,6 @@ internal static class Seed
         return client;
     }
 
-    /// <summary>Creates and saves a driver, with the user it needs.</summary>
     public static async Task<Driver> DriverAsync(
         AppDbContext context,
         CancellationToken cancellationToken,
@@ -87,7 +79,6 @@ internal static class Seed
         return driver;
     }
 
-    /// <summary>Creates and saves a vehicle with a unique plate unless one is given.</summary>
     public static async Task<Vehicle> VehicleAsync(
         AppDbContext context,
         CancellationToken cancellationToken,
@@ -108,14 +99,7 @@ internal static class Seed
         return vehicle;
     }
 
-    /// <summary>A valid, unsaved delivery.</summary>
-    /// <remarks>
-    /// A non-<c>Pending</c> <paramref name="status"/> is reached by walking the lifecycle rather
-    /// than by assigning the property, which has no public setter: <c>TryChangeStatus</c> is the
-    /// only mutator, so a seeded row is one the production write path could actually have
-    /// produced. A helper that could fabricate an unreachable state would seed tests with rows the
-    /// system cannot hold.
-    /// </remarks>
+    // Non-Pending statuses are reached through TryChangeStatus, so seeded rows are ones production could produce.
     public static Delivery NewDelivery(
         ClientId? clientId = null,
         DriverId? driverId = null,
@@ -143,14 +127,6 @@ internal static class Seed
         return delivery;
     }
 
-    /// <summary>
-    /// Walks a delivery to <paramref name="target"/> through the entity's own mutator. Every status
-    /// is two moves or fewer from <c>Pending</c>, which is why this needs no search.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// The walk did not arrive, which means the lifecycle changed shape and this helper has to be
-    /// re-read rather than quietly seeding the wrong status.
-    /// </exception>
     public static void Advance(Delivery delivery, DeliveryStatus target)
     {
         ArgumentNullException.ThrowIfNull(delivery);
@@ -162,10 +138,7 @@ internal static class Seed
 
         var from = delivery.Status;
 
-        // Decided before anything moves. TryChangeStatus reports failure rather than throwing, so a
-        // walk that acted first and checked afterwards would leave a half-advanced entity behind -
-        // a Failed row asked for Pending would arrive at InTransit and only then complain, and the
-        // caller's `catch` would be holding a delivery in a status nobody asked for.
+        // Checked first: TryChangeStatus reports rather than throws, so a failed walk would leave a half-advanced entity.
         if (!Reaches(from, target))
         {
             throw Unreachable(from, target);
@@ -183,10 +156,6 @@ internal static class Seed
         }
     }
 
-    /// <summary>
-    /// Whether the lifecycle gets from one status to another in at most the two moves this helper
-    /// makes, asked of <see cref="Delivery.NextStatuses"/> so the answer cannot drift from the rule.
-    /// </summary>
     private static bool Reaches(DeliveryStatus from, DeliveryStatus target) =>
         Delivery.NextStatuses(from).Contains(target)
         || (Delivery.NextStatuses(from).Contains(DeliveryStatus.InTransit)
@@ -196,7 +165,6 @@ internal static class Seed
         new("The lifecycle does not reach " + target + " from " + from
             + " in two moves; Seed.Advance has to be re-read.");
 
-    /// <summary>Creates and saves a valid delivery.</summary>
     public static async Task<Delivery> DeliveryAsync(
         AppDbContext context,
         CancellationToken cancellationToken,
@@ -211,13 +179,6 @@ internal static class Seed
         return delivery;
     }
 
-    /// <summary>A valid, unsaved review of a delivery.</summary>
-    /// <remarks>
-    /// For the suites that need more reviews than a page holds. Writing one over HTTP means
-    /// carrying a parcel end to end first — a vehicle, a driver, a client, three status changes —
-    /// which is the right arrangement for a test about authoring and the wrong one for a test about
-    /// where a <c>WHERE</c> clause goes.
-    /// </remarks>
     public static Review NewReview(
         int deliveryId,
         ClientId clientId,
@@ -232,7 +193,6 @@ internal static class Seed
             CreatedAt = Instant,
         };
 
-    /// <summary>A timeline entry recording a status change, ready to append.</summary>
     public static TimelineEntry NewTimelineEntry(
         int deliveryId,
         UserId? actorUserId,
@@ -245,8 +205,6 @@ internal static class Seed
             actorUserId,
             "Test Person",
 
-            // The enum rather than a free string. The column still holds the member name,
-            // so what lands in the database is unchanged.
             UserRole.Dispatcher,
             previousStatus,
             newStatus,

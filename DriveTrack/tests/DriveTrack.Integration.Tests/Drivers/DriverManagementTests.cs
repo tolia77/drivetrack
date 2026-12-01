@@ -10,15 +10,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Integration.Tests.Drivers;
 
-/// <summary>
-/// Driver management over HTTP, against the real <c>Program.cs</c> pipeline.
-/// <para>
-/// Two rows here are the original system's structural defects. Releasing a vehicle — an update
-/// whose <c>vehicleId</c> is present and null — is the arm the original could not express, and
-/// deleting a driver is the one that surfaced a raw database error. Both are asserted end to end,
-/// including what the database holds afterwards.
-/// </para>
-/// </summary>
 public class DriverManagementTests(PostgresFixture postgres)
 {
     [Fact]
@@ -44,8 +35,7 @@ public class DriverManagementTests(PostgresFixture postgres)
             driverId = data.GetProperty("id").GetInt32();
             userId = data.GetProperty("userId").GetInt32();
 
-            // The typed ids are a compile-time device, not a wire shape - and they are
-            // different numbers, which is what makes the separation load-bearing.
+            // Driver ids and user ids are different numbers, which is what makes typed ids worth having.
             Assert.Equal(vehicleId, data.GetProperty("vehicleId").GetInt32());
             Assert.Equal(email, data.GetProperty("email").GetString());
         }
@@ -60,7 +50,6 @@ public class DriverManagementTests(PostgresFixture postgres)
                 row => row.Id == new DriverId(driverId) && row.VehicleId == vehicleId,
                 cancellationToken));
 
-        // The role row, so the new account can sign in as a driver rather than as nothing.
         var signedIn = await FleetApi.SignInAsync(client, email, FleetApi.Password, cancellationToken);
 
         Assert.False(string.IsNullOrWhiteSpace(signedIn));
@@ -69,9 +58,7 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_second_driver_naming_the_same_vehicle_is_refused_and_leaves_no_orphan_account()
     {
-        // One vehicle per driver, and the unit of work's reason for existing: the account is
-        // created before the assignment is judged, so a refusal that did not roll the whole
-        // operation back would leave an account holding role Driver with no driver row behind it.
+        // The account is created before the assignment is judged, so a refusal must roll back the whole operation.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -151,8 +138,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_password_below_the_policy_is_refused_naming_the_field()
     {
-        // Identity's own policy, reported back through the contract's code: the validator only
-        // proves the password is present, so this row is the one that proves the two agree.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -186,10 +171,7 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_explicit_null_vehicle_releases_the_assignment_and_the_vehicle_becomes_deletable()
     {
-        // Releasing a vehicle, and the whole reason Optional<T> exists. The original read a plain
-        // vehicle_id off the payload, so this request was indistinguishable from one that mentioned
-        // no vehicle at all - which is why an assigned vehicle there could never be released or
-        // deleted.
+        // A present null vehicleId releases the vehicle; absent leaves it alone.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -223,7 +205,6 @@ public class DriverManagementTests(PostgresFixture postgres)
                     cancellationToken));
         }
 
-        // It reappears in the list that feeds the assignment control...
         using (var unassigned = await FleetApi.SendAsync(
                    client, HttpMethod.Get, "/api/vehicles/unassigned", token, body: null, cancellationToken))
         {
@@ -235,7 +216,6 @@ public class DriverManagementTests(PostgresFixture postgres)
             Assert.Contains(vehicleId, ids);
         }
 
-        // ...and deleting it now succeeds, which is the end of the defect.
         using var deleted = await FleetApi.SendAsync(
             client, HttpMethod.Delete, $"/api/vehicles/{vehicleId}", token, body: null, cancellationToken);
 
@@ -245,9 +225,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task Renaming_a_driver_changes_the_account_and_leaves_the_licence_and_assignment_alone()
     {
-        // A dispatcher may change three things, and the name is the one that lives on
-        // the account rather than on the driver row - so this is also the row that proves the
-        // narrow rename reaches Identity without disturbing anything else about the account.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -284,15 +261,12 @@ public class DriverManagementTests(PostgresFixture postgres)
             Assert.Equal("Леся", data.GetProperty("firstName").GetString());
             Assert.Equal("Українка", data.GetProperty("lastName").GetString());
 
-            // The two fields the payload never mentioned.
             Assert.Equal(licenseNumber, data.GetProperty("licenseNumber").GetString());
             Assert.Equal(vehicleId, data.GetProperty("vehicleId").GetInt32());
         }
 
         await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // On the account row, and with the address it signs in with untouched: the rename is two
-        // columns, not an "update the user".
         Assert.Equal(
             1,
             await context.Users.CountAsync(
@@ -302,8 +276,6 @@ public class DriverManagementTests(PostgresFixture postgres)
                     && row.Email == email,
                 cancellationToken));
 
-        // The credentials survive it, which is the part a UserManager.UpdateAsync would have
-        // rolled: the driver can still sign in.
         var signedIn = await FleetApi.SignInAsync(client, email, FleetApi.Password, cancellationToken);
 
         Assert.False(string.IsNullOrWhiteSpace(signedIn));
@@ -312,11 +284,8 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_token_issued_before_a_rename_still_authenticates_afterwards()
     {
-    // The one property UpdateNameAsync was written for. It assigns the tracked entity rather than
-    // calling UserManager.UpdateAsync, which rolls the security stamp - and a rolled stamp
-    // invalidates every token already issued for that account. Nothing else in the suite would
-    // notice a refactor back to UpdateAsync: the rename would still land, and only a driver
-    // signed in at the time would find themselves logged out.
+        // UpdateNameAsync must not call UserManager.UpdateAsync, which rolls the security stamp and would
+        // sign out a driver mid-session. Nothing else in the suite would notice that regression.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -340,7 +309,6 @@ public class DriverManagementTests(PostgresFixture postgres)
 
         Assert.False(string.IsNullOrEmpty(licenseNumber));
 
-        // The driver's own bearer token, issued before the rename.
         var driverToken = await FleetApi.SignInAsync(client, email, FleetApi.Password, cancellationToken);
 
         using (var renamed = await FleetApi.SendAsync(
@@ -354,7 +322,6 @@ public class DriverManagementTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
         }
 
-        // Still their own profile, with the token from before: the credentials were untouched.
         using var profile = await FleetApi.SendAsync(
             client,
             HttpMethod.Get,
@@ -369,19 +336,14 @@ public class DriverManagementTests(PostgresFixture postgres)
 
         Assert.Equal("Леся", data2.GetProperty("firstName").GetString());
 
-        // A driver's own profile carries the licence their driver row holds - the one field
-        // the subtype row contributes, and asserted nowhere else on this read.
         Assert.Equal(licenseNumber, data2.GetProperty("licenseNumber").GetString());
     }
 
     [Fact]
     public async Task A_rename_resending_the_held_vehicle_is_not_refused_for_capacity()
     {
-        // The edit form resends the vehicle a driver holds on every save. A driver can already be
-        // over capacity - the vehicle's capacity lowered while a heavy delivery sat Failed, then put
-        // back in transit - and re-running the assignment's capacity check on an unchanged vehicle
-        // made such a driver impossible even to rename. The state is set directly here because the
-        // API, rightly, refuses to create it in one step.
+        // A driver can already be over capacity; resending their unchanged vehicle must not block a rename.
+        // The state is set directly because the API refuses to create it in one step.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -421,9 +383,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task Getting_one_driver_names_the_vehicle_they_hold()
     {
-        // The only other call to this endpoint uses a missing id and asserts 404, so without
-        // this the Include on the repository read could be deleted and the endpoint would stop
-        // naming the assignment with the whole suite still green.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -450,8 +409,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_update_naming_only_the_licence_number_leaves_both_names_alone()
     {
-        // Absent versus null again, now over a field that lives on the other row: absent is not
-        // "clear the name", and a merge that read the payload would empty it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -477,8 +434,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_blank_name_is_refused_naming_the_field()
     {
-        // Present and empty, which is a value the caller sent rather than a field they omitted -
-        // the distinction the merge exists to keep, asserted from the refusing side.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -500,11 +455,9 @@ public class DriverManagementTests(PostgresFixture postgres)
 
         Assert.Equal(nameof(ErrorCode.COMMON_VALIDATION_FAILED), error.GetProperty("code").GetString());
 
-        // `firstName`, not `firstName.value` - a form can only attach a message to an input
-        // it actually has.
+        // "firstName", not "firstName.value": a form can only attach a message to an input it has.
         Assert.True(error.GetProperty("fields").TryGetProperty("firstName", out _));
 
-        // And nothing was written: the name the driver was created with survives.
         await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
 
         Assert.Equal(
@@ -515,8 +468,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task An_update_that_omits_the_vehicle_leaves_the_assignment_alone()
     {
-        // The other half of the absent-versus-null distinction. Absent is not null: an edit to the
-        // licence number must not silently release the vehicle.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -542,8 +493,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task Reassigning_the_vehicle_a_driver_already_holds_is_a_no_op()
     {
-        // Re-submitting an unchanged form is the ordinary case. Treating it as a conflict with
-        // itself would make the edit screen unusable.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -592,10 +541,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task Deleting_a_driver_with_an_active_delivery_succeeds_and_leaves_it_unassigned()
     {
-        // The "leaves them unassigned" arm of deleting a driver, and the request that used to
-        // answer a raw database error. The cascade itself is DeleteBehaviourTests' claim; what is
-        // asserted here is that the endpoint answers a success envelope rather than a 500, and that
-        // the delivery survives.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -638,27 +583,21 @@ public class DriverManagementTests(PostgresFixture postgres)
 
         await using var after = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // The account goes with the driver row: an account holding role Driver with nothing behind
-        // it is signable-in and carries a null driver claim.
         Assert.Equal(0, await after.Drivers.CountAsync(row => row.Id == new DriverId(driverId), cancellationToken));
         Assert.Equal(0, await after.Users.CountAsync(row => row.Id == userId, cancellationToken));
 
-        // The delivery survives, unassigned: that arm is taken rather than refusing the delete.
         Assert.Equal(
             1,
             await after.Deliveries.CountAsync(
                 row => row.Id == deliveryId && row.DriverId == null,
                 cancellationToken));
 
-        // And the vehicle they held is free again rather than deleted with them.
         Assert.Equal(1, await after.Vehicles.CountAsync(row => row.Id == vehicleId, cancellationToken));
     }
 
     [Fact]
     public async Task The_list_names_the_vehicle_each_driver_holds()
     {
-        // The roster is what the screen's browser-side search runs over, so the vehicle has
-        // to travel with the driver rather than being fetched per row by the client.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -678,7 +617,6 @@ public class DriverManagementTests(PostgresFixture postgres)
         Assert.Contains(rows, row => row.GetProperty("vehicleModel").GetString() == "Рено Мастер");
         Assert.Contains(rows, row => row.GetProperty("vehicleId").ValueKind == JsonValueKind.Null);
 
-        // Only DTOs leave the Application layer, so no EF navigation is serialized back.
         foreach (var row in rows)
         {
             Assert.False(row.TryGetProperty("vehicle", out _));
@@ -714,8 +652,6 @@ public class DriverManagementTests(PostgresFixture postgres)
     [Fact]
     public async Task A_signed_in_client_is_refused_by_the_guard_and_an_anonymous_caller_by_the_scheme()
     {
-        // The two refusals are different failures and carry different codes: the client presented
-        // credentials the guard would not accept, the anonymous caller presented none.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -750,10 +686,6 @@ public class DriverManagementTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
     }
-
-    // -------------------------------------------------------------------------------------
-    // Shared arrangement
-    // -------------------------------------------------------------------------------------
 
     private static Task<HttpResponseMessage> CreateDriverAsync(
         HttpClient client,

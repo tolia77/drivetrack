@@ -7,15 +7,6 @@ using DriveTrack.Web.Components.Routing;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The navigation a role is offered, and the product mark every screen shares.
-/// <para>
-/// One point is worth restating, because the test cannot: hiding a link is a convenience.
-/// Whether a caller may perform an operation is settled by <c>IAccessGuard</c> inside the service,
-/// which runs whether or not the link was ever rendered. Nothing below asserts otherwise, and
-/// nothing below should be read as making the menu an authorization boundary.
-/// </para>
-/// </summary>
 public class NavigationTests
 {
     [Theory]
@@ -25,9 +16,7 @@ public class NavigationTests
     [InlineData(UserRole.Client)]
     public void Every_role_is_offered_somewhere_to_go(UserRole role)
     {
-        // Total over the enum and never empty: a role that fell through the switch would either
-        // throw on every render or - worse, if the switch had a silent default - get a navigation
-        // with nothing in it and no way to tell that from "still loading".
+        // Total over the enum: a silent default would give a role an empty menu indistinguishable from loading.
         var destinations = NavDestinations.For(role);
 
         Assert.NotEmpty(destinations);
@@ -37,8 +26,6 @@ public class NavigationTests
     [Fact]
     public void A_role_the_table_does_not_know_fails_loudly()
     {
-        // The rows are not uniform across roles, which is what the table was written for.
-        // This is what makes a role added without a row an error rather than an empty menu.
         Assert.Throws<ArgumentOutOfRangeException>(() => NavDestinations.For((UserRole)999));
     }
 
@@ -52,13 +39,6 @@ public class NavigationTests
         bool clients,
         bool dispatchers)
     {
-        // The two administration rosters. A dispatcher is offered the client roster
-        // because they have a reason to open it - they need it to attach a client to a
-        // delivery - and is not offered the dispatcher roster, which is admin-only work.
-        //
-        // Hiding is still a convenience: this is what is worth showing, not who is allowed to do
-        // what. A dispatcher who typed /clients would be served the screen and refused the moment
-        // it tried to write, by IAccessGuard, inside the service.
         var destinations = NavDestinations.For(role);
 
         Assert.Equal(clients, destinations.Contains(NavDestination.Clients));
@@ -74,15 +54,7 @@ public class NavigationTests
         UserRole role,
         bool notifications)
     {
-        // The notification log, pinned to its tier. Moving it into the dispatcher set is the
-        // change this exists to catch: the source assertions below still count one @if block and
-        // thirteen icons whichever tier it sits in, so without this the link could quietly be
-        // offered to three more roles.
-        //
-        // Admin-only rather than dispatcher-or-admin because the log is an operations record that
-        // carries the address of every client the system has written to, and because
-        // NotificationLogService names RequireRole(Admin) outright - so a dispatcher's link could
-        // only ever refuse. This is what is worth showing, and the guard is what decides.
+        // Pins the tier: the source counts below would not notice the link moving to more roles.
         Assert.Equal(
             notifications,
             NavDestinations.For(role).Contains(NavDestination.Notifications));
@@ -95,15 +67,7 @@ public class NavigationTests
     [InlineData(UserRole.Client, false)]
     public void Chat_is_offered_to_its_two_participants_and_to_nobody_else(UserRole role, bool chat)
     {
-        // Chat, and the row a reader will take for a mistake: the administrator is the one role
-        // above a dispatcher that is offered *less*. The product locks admins out of chat on
-        // purpose - "admins moderate rather than dispatch" - and
-        // IAccessGuard.RequireChatParticipant refuses them by rule, so the link could only ever
-        // refuse. A client is refused for the plainer reason that chat has two participants and
-        // they are not one.
-        //
-        // It is also what forces the tier table's shape: the admin set can no longer be built from
-        // the dispatcher's, because for the first time it is not a superset of it.
+        // Admins are offered less than dispatchers on purpose: they are not chat participants.
         Assert.Equal(chat, NavDestinations.For(role).Contains(NavDestination.Chat));
     }
 
@@ -114,16 +78,6 @@ public class NavigationTests
     [InlineData(UserRole.Client, true)]
     public void Reviews_are_offered_to_everyone_but_the_party_they_judge(UserRole role, bool reviews)
     {
-        // Reviews, and the row that is not a mistake: the driver is the one role
-        // excluded, because a review is a verdict on the delivery they carried. Every review route
-        // refuses them - IAccessGuard.RequireReviewAuthor and RequireReviewOwner both land a driver
-        // in their total arm - so offering the link would be offering one that can only refuse.
-        //
-        // It is also what forced a client its own tier. A client and a driver shared `Assigned`
-        // until now; reviews are the second capability only one of them has, so the set a driver
-        // builds on can no longer be the set a client gets.
-        //
-        // This is what is worth showing, and the guard is what decides.
         Assert.Equal(reviews, NavDestinations.For(role).Contains(NavDestination.Reviews));
     }
 
@@ -137,17 +91,6 @@ public class NavigationTests
         bool shifts,
         bool myShifts)
     {
-        // The two shift destinations, and the reason they are two rather than one route that
-        // branches: the roster shows every driver's shifts and is where dispatch corrects one, while
-        // the personal screen shows what the caller's own scope narrows to and carries the button
-        // that puts them on duty. The sets are complements here rather than nested - a dispatcher's
-        // scope narrows to nobody, so "my shifts" could only ever refuse them, and a driver has no
-        // business reading the whole roster.
-        //
-        // A client appears in neither: they have no part in shifts at all, and
-        // IAccessGuard.RequireShiftScope lands them in its total arm.
-        //
-        // This is what is worth showing, and the guard is what decides.
         var destinations = NavDestinations.For(role);
 
         Assert.Equal(shifts, destinations.Contains(NavDestination.Shifts));
@@ -161,29 +104,20 @@ public class NavigationTests
     [InlineData(UserRole.Client, false)]
     public void The_dashboard_is_offered_to_the_two_roles_that_run_dispatch(UserRole role, bool dashboard)
     {
-        // The day at a glance is dispatch's, and it is where both roles land. A driver and a client
-        // have no dashboard yet - theirs come from artboards still to be drawn - so they are offered
-        // none rather than a screen that can only refuse them.
-        //
-        // This is what is worth showing, and the guard is what decides.
         Assert.Equal(dashboard, NavDestinations.For(role).Contains(NavDestination.Dashboard));
     }
 
     [Fact]
     public void An_anonymous_caller_is_offered_no_destinations()
     {
-        // The landing page is reached through the brand. Sign-in and registration are account
-        // actions, not destinations.
         Assert.Empty(NavDestinations.Anonymous);
     }
 
     [Fact]
     public void The_menu_renders_exactly_one_block_per_destination()
     {
-        // The split this asserts is the point of the table: a C# switch decides WHICH destinations,
-        // one literal @if block decides HOW each renders. Written the other way round -
-        // @Localizer[destination.LabelKey] - every navigation key would look unused to
-        // LocalizationTests' closed-catalogue check and the suite would fail for the wrong reason.
+        // A switch decides which destinations; one literal @if per destination decides how. A computed key
+        // would look unused to the closed-catalogue check.
         var menu = SharedMarkup.ReadComponent("Layout", "NavMenu.razor");
 
         foreach (var destination in Enum.GetValues<NavDestination>())
@@ -193,7 +127,6 @@ public class NavigationTests
                 SharedMarkup.Occurrences(menu, $"destinations.Contains(NavDestination.{destination})"));
         }
 
-        // And no block for a destination the enum does not have.
         var referenced = Regex.Matches(
                 menu,
                 @"destinations\.Contains\(NavDestination\.(?<name>[A-Za-z]+)\)",
@@ -209,8 +142,7 @@ public class NavigationTests
     [Fact]
     public void The_menu_reads_the_caller_once_and_only_behind_the_authenticated_check()
     {
-        // ICurrentUser.Role throws for an anonymous caller, so a menu that asked for it outside the
-        // authenticated branch would take down the shell on every anonymous page.
+        // ICurrentUser.Role throws for an anonymous caller.
         var menu = SharedMarkup.ReadComponent("Layout", "NavMenu.razor");
 
         Assert.Contains("@inject ICurrentUser Caller", menu, StringComparison.Ordinal);
@@ -224,10 +156,6 @@ public class NavigationTests
     [Fact]
     public void No_navigation_icon_is_markup_with_nothing_behind_it()
     {
-        // The scaffold rendered `bi-person-fill-nav-menu`, `bi-lock-fill-nav-menu` and
-        // `bi-person-plus-fill-nav-menu` with no CSS rule for any of them: an empty box on every
-        // screen, and nothing in the build said so. The shared <Icon> replaces all of it, and both
-        // the dead classes and the rules that used to feed them are gone.
         var menu = SharedMarkup.ReadComponent("Layout", "NavMenu.razor");
         var stylesheet = SharedMarkup.ReadComponent("Layout", "NavMenu.razor.css");
 
@@ -235,33 +163,16 @@ public class NavigationTests
         Assert.DoesNotContain(@"class=""bi", menu, StringComparison.Ordinal);
         Assert.DoesNotContain(".bi-house-door-fill-nav-menu {", stylesheet, StringComparison.Ordinal);
 
-        // Every link and action carries an icon beside its text: the brand mark, profile, the two
-        // fleet screens, the dispatch board and the own-deliveries screen, the two administration
-        // rosters, the notification log, sign-out, sign-in and register, the chat destination,
-        // reviews, the two shift screens, the phone toggle - and the dispatch dashboard, which is
-        // the eighteenth. The toggle is the one this count once moved for: it used to draw its bars
-        // as three CSS gradients in the component's own stylesheet, duplicating a glyph
-        // `IconName.Menu` already held, and a hamburger nobody can find in the icon set is a
-        // hamburger that drifts away from every other glyph in the shell.
-        //
-        // The count moves with the destination table on purpose: a destination rendered without a
-        // glyph is markup with nothing behind it, which is the defect this whole test guards, so
-        // adding a link has to be a deliberate edit to this line rather than an empty box nobody
-        // notices.
+        // Moves with the destination table on purpose: adding a link must be a deliberate edit here.
         Assert.Equal(18, SharedMarkup.Occurrences(menu, "<Icon Name="));
     }
 
     [Fact]
     public void The_product_name_and_mark_travel_together_in_the_shell()
     {
-        // The brand lives in NavMenu, which MainLayout renders for every routed screen, so
-        // asserting it here is asserting it everywhere.
         var menu = SharedMarkup.ReadComponent("Layout", "NavMenu.razor");
         var layout = SharedMarkup.ReadComponent("Layout", "MainLayout.razor");
 
-        // `dt-nav__brand` rather than Bootstrap's `navbar-brand`: the shell is drawn on the design
-        // system's own frame now, and the brand is one of its parts rather than a class the
-        // framework happens to style.
         var brand = SharedMarkup.ElementWithClass(menu, "a", "dt-nav__brand");
 
         Assert.Contains("<Icon Name=", brand, StringComparison.Ordinal);
@@ -270,13 +181,7 @@ public class NavigationTests
         Assert.Contains("<NavMenu />", layout, StringComparison.Ordinal);
     }
 
-    // =====================================================================================
-    // What the shell actually renders
-    //
-    // Everything above reads the file's text, and no arrangement of words can tell a signed-in
-    // menu from an anonymous one: swap the two guards - so a signed-in caller has no way out and
-    // a visitor is offered sign-out - and every source assertion still passes. These render it.
-    // =====================================================================================
+    // Rendered: source assertions cannot tell a signed-in menu from an anonymous one.
 
     [Theory]
     [InlineData(UserRole.Admin)]
@@ -288,89 +193,58 @@ public class NavigationTests
         var html = await ShellCaller.RenderAsync<NavMenu>(role);
         var links = Hrefs(html);
 
-        // What the table returns for that role, rendered.
         Assert.Contains("profile", links);
 
-        // The landing page is the brand's link and not one of the destinations.
         Assert.Contains(string.Empty, links);
         Assert.DoesNotContain(string.Empty, Hrefs(html[html.IndexOf("dt-nav__links", StringComparison.Ordinal)..]));
 
-        // The way to the profile is the caller's own name in the foot, and only that: no second
-        // profile entry among the destinations.
         var me = SharedMarkup.ElementWithClass(html, "a", "dt-nav__me");
 
         Assert.Matches(@"<a[^>]*class=""dt-nav__me""[^>]*href=""profile""", html);
         Assert.Contains("Ірина Бондар", System.Net.WebUtility.HtmlDecode(me), StringComparison.Ordinal);
         Assert.Equal(1, SharedMarkup.Occurrences(html, @"href=""profile"""));
 
-        // The fleet screens are offered to the two roles that run dispatch and to nobody
-        // else. Rendered per role rather than read off the table, because no arrangement of words
-        // in the markup can tell a dispatcher's menu from a client's.
         var runsDispatch = role is UserRole.Admin or UserRole.Dispatcher;
 
         Assert.Equal(runsDispatch, links.Contains("drivers"));
         Assert.Equal(runsDispatch, links.Contains("vehicles"));
 
-        // The two delivery destinations, and the distinction between them: the dispatch board shows
-        // every delivery in the system and belongs to the roles that run dispatch, while the
-        // own-deliveries screen shows what the caller's own scope narrows to and belongs to the two
-        // roles that are a party to a delivery. The two sets are complements here rather than
-        // nested, and that is deliberate: a dispatcher's scope narrows nothing, so the screen would
-        // show them the whole board under a heading saying "mine" - which is why it refuses them,
-        // and why offering them the link would be offering a link that can only refuse.
         Assert.Equal(runsDispatch, links.Contains("deliveries"));
         Assert.Equal(!runsDispatch, links.Contains("my-deliveries"));
 
-        // And the account action that belongs to a caller who has a session.
         Assert.Contains("action=\"/sign-out\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("sign-in", links);
         Assert.DoesNotContain("register", links);
 
-        // The rendered half of the table: no arrangement of source text can tell an admin's menu
-        // from a driver's, so each role's is rendered and read back.
         var destinations = NavDestinations.For(role);
 
         Assert.Equal(destinations.Contains(NavDestination.Clients), links.Contains("clients"));
         Assert.Equal(destinations.Contains(NavDestination.Dispatchers), links.Contains("dispatchers"));
 
-        // The notification log, rendered rather than only read off the table: the table says which
-        // roles are offered it, and this says the menu actually renders that answer.
         Assert.Equal(
             destinations.Contains(NavDestination.Notifications),
             links.Contains("notifications"));
         Assert.Equal(role == UserRole.Admin, links.Contains("notifications"));
 
-        // Chat, rendered rather than only read off the table - and stated as a
-        // literal role test as well, because "what the table says" and "who the product decided
-        // may chat" have to be the same answer: a dispatcher and a driver, never an admin or a
-        // client.
+        // Also a literal role test, so the table and the product decision must agree.
         Assert.Equal(destinations.Contains(NavDestination.Chat), links.Contains("chat"));
         Assert.Equal(role is UserRole.Dispatcher or UserRole.Driver, links.Contains("chat"));
 
-        // Reviews, rendered and stated flatly for the same reason chat's is: the
-        // table's answer and the product's decision have to be the same sentence. Everyone but the
-        // driver, who is the party a review judges.
         Assert.Equal(destinations.Contains(NavDestination.Reviews), links.Contains("reviews"));
         Assert.Equal(role != UserRole.Driver, links.Contains("reviews"));
 
-        // The two shift destinations, rendered rather than only read off the table, and stated as
-        // flat role tests for the same reason chat's are: dispatch runs the roster of shifts, a
-        // driver has their own, and a client has neither.
         Assert.Equal(destinations.Contains(NavDestination.Shifts), links.Contains("shifts"));
         Assert.Equal(runsDispatch, links.Contains("shifts"));
 
         Assert.Equal(destinations.Contains(NavDestination.MyShifts), links.Contains("my-shifts"));
         Assert.Equal(role == UserRole.Driver, links.Contains("my-shifts"));
 
-        // The dashboard, rendered and stated flatly: dispatch's first screen, and the first link in
-        // its menu, because it is where both of those roles land.
         Assert.Equal(destinations.Contains(NavDestination.Dashboard), links.Contains("dashboard"));
         Assert.Equal(runsDispatch, links.Contains("dashboard"));
 
         if (runsDispatch)
         {
-            // The first destination in the list - read from the list itself, since the brand above
-            // it carries a link of its own.
+            // Read from the list itself: the brand above carries its own link.
             var list = html[html.IndexOf("dt-nav__links", StringComparison.Ordinal)..];
 
             Assert.Equal("dashboard", Hrefs(list)[0]);
@@ -380,9 +254,7 @@ public class NavigationTests
     [Fact]
     public async Task Only_an_administrator_is_offered_the_dispatcher_roster()
     {
-        // Stated once as a flat claim as well as through the table, because "admin sees both,
-        // dispatcher sees one, the other two see neither" is the sentence the requirement actually
-        // makes and a parameterised assertion can be true of the wrong table.
+        // A flat claim too: a parameterised assertion can be true of the wrong table.
         var admin = Hrefs(await ShellCaller.RenderAsync<NavMenu>(UserRole.Admin));
         var dispatcher = Hrefs(await ShellCaller.RenderAsync<NavMenu>(UserRole.Dispatcher));
         var driver = Hrefs(await ShellCaller.RenderAsync<NavMenu>(UserRole.Driver));
@@ -410,12 +282,9 @@ public class NavigationTests
         Assert.Contains("sign-in", links);
         Assert.Contains("register", links);
 
-        // The landing page is the brand's link and not one of the destinations.
         Assert.Contains(string.Empty, links);
         Assert.DoesNotContain(string.Empty, Hrefs(html[html.IndexOf("dt-nav__links", StringComparison.Ordinal)..]));
 
-        // The other half of the guard: a visitor with no session must not be offered a profile
-        // they cannot open, a fleet screen they cannot reach, or a sign-out that would do nothing.
         Assert.DoesNotContain("profile", links);
         Assert.DoesNotContain("drivers", links);
         Assert.DoesNotContain("vehicles", links);
@@ -442,15 +311,7 @@ public class NavigationTests
     [InlineData(UserRole.Driver)]
     public async Task The_phone_menu_renders_closed_and_says_so(UserRole? role)
     {
-        // The state every fresh render starts in, which is the one a caller actually meets. Pressing
-        // the control is the browser's own business - `<details>` toggles itself, which is the whole
-        // point of the element being used here - so what this can see is the served markup, and what
-        // the served markup must not say is `open`: a menu that arrived open would cover the screen
-        // on a phone before anyone had asked for it.
-        //
-        // There is deliberately no `aria-expanded` to look for. A `<summary>` is a disclosure button
-        // natively and reports its own state, so an attribute written beside it would be a second
-        // answer that can disagree with the first.
+        // A menu served open would cover a phone screen. No aria-expanded: <summary> reports its own state.
         var html = await ShellCaller.RenderAsync<NavMenu>(role);
 
         var disclosure = Regex.Match(
@@ -469,9 +330,7 @@ public class NavigationTests
     [InlineData(UserRole.Admin, "deliveries", "deliveries")]
     [InlineData(UserRole.Admin, "notifications", "notifications")]
     [InlineData(UserRole.Admin, "deliveries?status=pending", "deliveries")]
-    // Routing in ASP.NET is case-insensitive and a trailing slash routes, so both of these serve the
-    // dispatch board. A comparison that is neither marks nothing at all, and a menu with no
-    // destination marked looks exactly like a menu on a screen that is not a destination.
+    // Routing is case-insensitive and a trailing slash routes, so both must mark the board.
     [InlineData(UserRole.Admin, "Deliveries", "deliveries")]
     [InlineData(UserRole.Admin, "deliveries/", "deliveries")]
     [InlineData(UserRole.Dispatcher, "dashboard", "dashboard")]
@@ -482,19 +341,11 @@ public class NavigationTests
         string path,
         string expected)
     {
-        // The menu answers this itself rather than letting NavLink write an `active` class, because
-        // the design paints the current destination off `aria-current` - so the state a screen
-        // reader is told about and the fill a sighted reader sees have to be the same fact. That
-        // answer is a path comparison this component owns, and nothing else in the suite renders it.
-        //
-        // Three things can go wrong with it. Every link could match, as happened to the sortable
-        // headers when SortState wrote "none" instead of omitting the attribute. None could, if the
-        // base-relative path kept a leading slash the hrefs do not have. And a query string would
-        // take the dispatch board off its own destination the moment a filter was applied.
+        // The menu computes aria-current itself. Failure modes: every link matching, none matching (a leading slash),
+        // or a query string unmarking the board.
         var html = await ShellCaller.RenderAsync<NavMenu>(role, path: path);
 
-        // Only the destinations use "page"; the language switcher states its own with "true", so
-        // this counts links and never the pair of submit buttons beside them.
+        // Only destinations use "page"; the language switcher uses "true".
         var marked = Regex.Matches(
             html,
             @"<a\b(?<attributes>[^>]*aria-current=""page""[^>]*)>",
@@ -519,8 +370,6 @@ public class NavigationTests
     [Fact]
     public async Task No_destination_is_marked_on_the_landing_page()
     {
-        // The landing page is not a destination any more, and the brand that links to it never
-        // carries the mark.
         var html = await ShellCaller.RenderAsync<NavMenu>(UserRole.Admin);
 
         Assert.DoesNotContain(@"aria-current=""page""", html, StringComparison.Ordinal);
@@ -529,13 +378,8 @@ public class NavigationTests
     [Fact]
     public async Task The_menu_follows_the_caller_to_the_screen_they_navigate_to()
     {
-        // The shell subscribes to LocationChanged, and until now nothing said why. Rendering twice at
-        // two paths - which every other case here does - proves only that the menu reads the path it
-        // is handed. This raises the navigation under a menu that has already rendered, which is the
-        // claim the subscription actually makes, and two things have to follow it: the mark on the
-        // current destination, and the address the language switcher comes back to. Without the
-        // subscription both keep answering for the screen the menu first rendered on, so a caller
-        // three screens deep who switched language would be sent back to the first one.
+        // Navigating under an already-rendered menu proves the LocationChanged subscription: both the mark and
+        // the language switcher's return URL must follow.
         var html = await ShellCaller.RenderAfterNavigatingAsync<NavMenu>(
             UserRole.Admin,
             from: "/deliveries",
@@ -555,12 +399,7 @@ public class NavigationTests
             html,
             StringComparison.Ordinal);
 
-        // What this cannot see, stated so the gap is deliberate rather than forgotten: whether the
-        // phone disclosure closed. Its open state is the browser's, written onto the DOM by the user
-        // agent when the summary is pressed, so it exists in no render this harness produces. The
-        // component's whole contribution to closing it is the key below - a keyed element whose key
-        // changes is one Blazor replaces rather than patches, and a replaced `<details>` is a closed
-        // one. On a statically rendered page enhanced navigation syncs the attribute away instead.
+        // The disclosure's open state lives in the browser; the changing @key is what makes Blazor replace, and so close, it.
         Assert.Contains(
             @"<details class=""dt-nav__disclosure"" @key=""here"">",
             SharedMarkup.ReadComponent("Layout", "NavMenu.razor"),
@@ -574,8 +413,7 @@ public class NavigationTests
     [InlineData(UserRole.Client)]
     public async Task The_landing_page_points_a_signed_in_caller_at_their_own_landing_route(UserRole role)
     {
-        // The landing page's way in, asserted against LandingRoute's own answer rather than against
-        // "/profile", so it keeps testing the right thing on the day a role gets a dashboard.
+        // Against LandingRoute's own answer, so it survives a role gaining a dashboard.
         var html = await ShellCaller.RenderAsync<HomePage>(role);
         var links = Hrefs(html);
 
@@ -593,7 +431,6 @@ public class NavigationTests
         Assert.Contains("sign-in", links);
         Assert.Contains("register", links);
 
-        // Each call to action carries an icon AND its text.
         foreach (var target in new[] { "sign-in", "register" })
         {
             var cta = Regex.Match(
@@ -611,7 +448,6 @@ public class NavigationTests
         }
     }
 
-    /// <summary>Every <c>href</c> in the rendered markup.</summary>
     private static string[] Hrefs(string html) =>
     [
         .. Regex.Matches(html, "href=\"(?<href>[^\"]*)\"", RegexOptions.None, TimeSpan.FromSeconds(5))
@@ -621,29 +457,12 @@ public class NavigationTests
     [Fact]
     public void The_navigation_collapses_behind_a_disclosure_that_needs_no_circuit()
     {
-        // The phone layout for the shell: below the breakpoint the links and the foot are behind
-        // one control, and that control has to carry a glyph and a word or there is nothing on the
-        // bar to press.
-        //
-        // The claim has not moved and the mechanism has, twice. It was a bare `<input
-        // type="checkbox">` revealing a sibling through `:checked ~`, which announced itself to a
-        // screen reader as a checkbox and drew its bars as three CSS gradients - the replacement
-        // for a hamburger data URI whose stroke was a percent-encoded rgba(), the design-token
-        // rule's one recorded literal-colour exemption. Then it was a `<button>` with `@onclick`,
-        // which is the mechanism this test now exists to keep out: three components render inside
-        // MainLayout carrying `[ExcludeFromInteractiveRouting]`, App.razor hands those a null
-        // render mode, and a handler on a page with no circuit is never wired. The menu on those
-        // pages could not open, and below the breakpoint the language switcher is behind it.
-        //
-        // So it is a `<details>` disclosure: no circuit, no script, and the same behaviour on every
-        // page in the product. The absences below are the assertion - a handler or a checkbox
-        // reappearing here is that failure coming back.
+        // A <details> disclosure: an onclick handler is never wired on [ExcludeFromInteractiveRouting] pages.
+        // A handler or checkbox reappearing here is that failure returning.
         var menu = SharedMarkup.ReadComponent("Layout", "NavMenu.razor");
         var stylesheet = SharedMarkup.ReadComponent("Layout", "NavMenu.razor.css");
 
-        // The absences below are read with the Razor comments taken out. The file explains at
-        // length why a handler on this control cannot work, and prose naming a mechanism is not the
-        // mechanism - without this the explanation is what fails the test.
+        // Razor comments are stripped: prose naming a mechanism is not the mechanism.
         var markup = Regex.Replace(
             menu,
             @"@\*.*?\*@",
@@ -660,8 +479,6 @@ public class NavigationTests
         Assert.DoesNotContain("@onclick", markup, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-nav--open", markup, StringComparison.Ordinal);
 
-        // The hamburger stays drawn by the icon set. A gradient stack or a data URI reappearing
-        // here is the exemption coming back.
         var bars = Regex.Matches(
             stylesheet,
             @"linear-gradient\(currentColor, currentColor\)",
@@ -676,42 +493,25 @@ public class NavigationTests
     [Fact]
     public void The_shell_is_a_grid_and_its_phone_rules_are_inside_the_phone_media_query()
     {
-        // Where a rule sits is as load-bearing as what it says, and it is the half no screenshot and
-        // no render test can see. Every rule that collapses the frame for a phone - the single
-        // column, the hidden links and foot, the `[open]` reveal - is only correct below the
-        // breakpoint. Lift any of them out of the media query and the desktop sidebar disappears:
-        // the links are hidden, nothing has an `[open]` to reveal them, and the suite stays green
-        // because every other assertion here reads markup rather than layout.
-        //
-        // The two frame rules are pinned for the same reason. `dt-shell`'s columns are the only
-        // statement anywhere that the navigation and the screen sit side by side, and `dt-main`'s
-        // `min-width: 0` is the wide-table rule - without it a delivery table wider than the
-        // screen stretches the whole shell instead of scrolling inside its own box, which looks like
-        // a table bug and is a grid one.
+        // Phone rules must stay inside the media query: lifted out, they hide the desktop sidebar with no other test noticing.
+        // dt-main's min-width: 0 keeps wide tables scrolling inside their box instead of stretching the shell.
         var theme = File.ReadAllText(Path.Combine(
             RepositoryLayout.ProjectDirectory("DriveTrack.Web"), "Styles", "_theme.scss"));
 
         var phone = PhoneRules(theme);
         var everywhere = theme.Replace(phone, string.Empty, StringComparison.Ordinal);
 
-        // Below the breakpoint: one column, the bar keeping its own height, and the menu behind the
-        // disclosure until the browser opens it.
         Assert.Contains("grid-template-columns: 1fr;", phone, StringComparison.Ordinal);
         Assert.Contains("grid-template-rows: auto 1fr;", phone, StringComparison.Ordinal);
         Assert.Contains(".dt-nav__disclosure[open] ~ .dt-nav__links", phone, StringComparison.Ordinal);
         Assert.Contains(".dt-nav__disclosure[open] ~ .dt-nav__foot", phone, StringComparison.Ordinal);
 
-        // And none of those three is stated outside it, where they would take the sidebar with them.
         Assert.DoesNotContain("grid-template-columns: 1fr;", everywhere, StringComparison.Ordinal);
         Assert.DoesNotContain(".dt-nav__disclosure[open]", everywhere, StringComparison.Ordinal);
         Assert.DoesNotContain(".dt-nav__links,\n    .dt-nav__foot,\n    .dt-nav__spacer", everywhere, StringComparison.Ordinal);
 
-        // Above it the disclosure is not rendered at all, which is what keeps the user agent's own
-        // closed-`<details>` machinery out of the desktop layout and the Menu control off a screen
-        // with a sidebar on it.
         Assert.Contains(".dt-nav__disclosure {\n    display: none;\n}", everywhere, StringComparison.Ordinal);
 
-        // The frame itself.
         Assert.Contains(
             "grid-template-columns: var(--dt-nav-width) 1fr;",
             everywhere,
@@ -719,14 +519,7 @@ public class NavigationTests
         Assert.Contains("min-width: 0;", everywhere, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The body of the theme's phone media query, braces balanced.
-    /// </summary>
-    /// <remarks>
-    /// Matched on the Sass expression rather than on a figure: the breakpoint is derived from
-    /// <c>$dt-breakpoint-phone</c> so the palette stays the only place it is written down, and a
-    /// test looking for <c>640.98px</c> would go green the day somebody inlined it.
-    /// </remarks>
+    // Matched on the Sass expression rather than 640.98px, so inlining the figure would fail.
     private static string PhoneRules(string theme)
     {
         const string Query = "@media (max-width: $dt-breakpoint-phone-max)";

@@ -4,27 +4,9 @@ using Testcontainers.PostgreSql;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// A real PostgreSQL 18 container, started once for the whole assembly. The migration
-/// fidelity requirement cannot be verified against an in-memory provider,
-/// so the tests never use one.
-/// <para>
-/// Bound as an assembly fixture rather than a collection fixture on purpose. A collection is
-/// xUnit's unit of serialization, so binding every suite to one collection ran all of them on
-/// a single thread — the container was shared, and so was the thread. Nothing here needs that:
-/// <see cref="Support.TestDatabase"/> gives every test its own database on this container and
-/// drops it afterwards, so suites share no mutable state and are free to run in parallel.
-/// </para>
-/// <para>
-/// <b>The container is built and started lazily, on the first request for a connection string,
-/// and that is load-bearing rather than an optimization.</b> An assembly fixture is constructed
-/// for every run of this assembly, including the single filtered run the design-token
-/// gate performs from <c>AfterTargets="Build"</c>. That gate scans files and reads the compiled
-/// theme; it touches no database. Building the container eagerly made <c>dotnet build</c> itself
-/// fail on any machine without Docker — note that <c>PostgreSqlBuilder.Build()</c> validates the
-/// Docker endpoint, so deferring only <c>StartAsync</c> would not have been enough.
-/// </para>
-/// </summary>
+// An assembly fixture rather than a collection fixture so suites run in parallel; each test gets its own
+// database. Built lazily because the build's filtered test run constructs it too, and
+// PostgreSqlBuilder.Build() already validates the Docker endpoint.
 public sealed class PostgresFixture : IAsyncLifetime
 {
     private readonly Lazy<Task<PostgreSqlContainer>> _container = new(
@@ -40,33 +22,17 @@ public sealed class PostgresFixture : IAsyncLifetime
 
             return container;
         },
-        // Suites run in parallel, so several may ask for the connection string at once. This mode
-        // runs the factory exactly once and publishes the same task to every caller.
+        // Suites run in parallel; this mode runs the factory once and shares the task.
         LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>
-    /// Connection string for the container, starting it on first use.
-    /// <para>
-    /// Blocking is deliberate: the property is read from constructors and field initializers all
-    /// over the suite, and the alternative — an async accessor — would change every call site to
-    /// buy nothing. Only the first caller waits, and xUnit v3 installs no synchronization context
-    /// for it to deadlock against.
-    /// </para>
-    /// </summary>
+    // Blocking is safe: xUnit v3 installs no synchronization context to deadlock against.
     public string ConnectionString => _container.Value.GetAwaiter().GetResult().GetConnectionString();
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// Deliberately does nothing. Starting here would defeat the laziness above, because xUnit
-    /// initializes an assembly fixture before it knows which tests the filter selected.
-    /// </remarks>
+    // Deliberately empty: xUnit initializes assembly fixtures before filtering, so starting here would defeat the laziness.
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        // Nothing to tear down when no test asked for a database - the design-token gate's run
-        // ends here without ever having spoken to Docker.
         if (!_container.IsValueCreated)
         {
             return;

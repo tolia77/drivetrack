@@ -5,25 +5,7 @@ using System.Text;
 
 namespace DriveTrack.Integration.Tests.Support;
 
-/// <summary>
-/// A one-file SMTP relay on a loopback port, so the outbound mail adapter can be exercised against a
-/// real socket without reaching a real relay.
-/// <para>
-/// The counterpart of <see cref="LoopbackHttpServer"/>, and it exists for the same reason. Every
-/// suite about status-change email replaces <c>IEmailSender</c> with a fake, which proves what the
-/// system does on either side of the port and nothing at all about what the transport puts on the
-/// wire. Address the message to the wrong recipient or swap the subject for the body and the whole
-/// solution stays green while the notification log records a confident <c>Sent</c>. This is the
-/// only thing that reads the envelope the product actually sends.
-/// </para>
-/// <para>
-/// The dialogue is the minimum <c>SmtpClient</c> needs: a greeting, a capability list, then an
-/// acknowledgement per command. By default the capability list offers nothing, so no AUTH is ever
-/// attempted; <see cref="Start(bool)"/> with <c>advertiseAuth</c> offers <c>AUTH PLAIN LOGIN</c>
-/// and records what the client presented, because <c>SmtpClient</c> silently skips credentials a
-/// relay does not ask for. No TLS: STARTTLS would need a certificate the suite does not carry.
-/// </para>
-/// </summary>
+// SmtpClient sends credentials only when AUTH is advertised. No STARTTLS: there is no certificate.
 internal sealed class LoopbackSmtpServer : IAsyncDisposable
 {
     private readonly TcpListener _listener;
@@ -41,29 +23,13 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         _accepting = Task.Run(AcceptAsync);
     }
 
-    /// <summary>One successful AUTH exchange, as the relay decoded it.</summary>
-    /// <param name="Mechanism">The SASL mechanism the client chose, upper-cased.</param>
-    /// <param name="User">The user name presented.</param>
-    /// <param name="Password">The password presented.</param>
     internal sealed record RecordedCredential(string Mechanism, string User, string Password);
 
-    /// <summary>One message as the relay received it.</summary>
-    /// <param name="From">The envelope sender, as <c>MAIL FROM</c> gave it.</param>
-    /// <param name="Recipients">The envelope recipients, as <c>RCPT TO</c> gave them.</param>
-    /// <param name="Data">The message body, headers included, exactly as sent.</param>
     internal sealed record RecordedMessage(string From, IReadOnlyList<string> Recipients, string Data)
     {
-        /// <summary>The header block, before the blank line that ends it.</summary>
         public string Headers => Split().Headers;
 
-        /// <summary>
-        /// The body as a reader would see it, with the transfer encoding undone.
-        /// <para>
-        /// A Ukrainian body is not ASCII, so <c>MailMessage</c> encodes it — base64, in practice —
-        /// and asserting against the raw bytes would be asserting against the BCL's choice of
-        /// encoding rather than against the text this system composed.
-        /// </para>
-        /// </summary>
+        // Transfer encoding undone: MailMessage base64-encodes non-ASCII bodies.
         public string Text
         {
             get
@@ -95,8 +61,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Starts a relay on a free loopback port.</summary>
-    /// <param name="advertiseAuth">Offer <c>AUTH PLAIN LOGIN</c> in the EHLO reply and accept any credentials.</param>
     public static LoopbackSmtpServer Start(bool advertiseAuth = false)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -105,10 +69,8 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         return new LoopbackSmtpServer(listener, advertiseAuth);
     }
 
-    /// <summary>The port the relay is listening on.</summary>
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    /// <summary>Everything the relay has accepted, in order.</summary>
     public IReadOnlyList<RecordedMessage> Messages
     {
         get
@@ -120,7 +82,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Every AUTH exchange the relay has accepted, in order.</summary>
     public IReadOnlyList<RecordedCredential> Credentials
     {
         get
@@ -132,7 +93,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
     }
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync();
@@ -145,8 +105,7 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
         catch (Exception)
         {
-            // Shutting down. The accept loop ends by having its listener taken away, and the
-            // exception that arrives with that is the mechanism rather than a failure.
+            // Stopping the listener ends the accept loop with an exception; that is the mechanism.
         }
 
         _stopping.Dispose();
@@ -181,8 +140,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         {
             if (line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase))
             {
-                // No other extension offered, so the client sends the message as-is: no SIZE to
-                // negotiate, no 8BITMIME to switch on. The envelope is what is under test.
                 if (_advertiseAuth)
                 {
                     await writer.WriteLineAsync("250-loopback.drivetrack.test");
@@ -254,10 +211,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Runs one PLAIN or LOGIN exchange, with or without an initial response, and decodes what the
-    /// client presented. Null for any other mechanism.
-    /// </summary>
     private async Task<RecordedCredential?> AuthenticateAsync(
         string line,
         StreamReader reader,
@@ -271,7 +224,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         {
             case "PLAIN":
             {
-                // authzid NUL authcid NUL passwd (RFC 4616).
                 var response = initial ?? await ChallengeAsync(string.Empty, reader, writer);
                 var fields = Decode(response).Split('\0');
 
@@ -291,7 +243,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         }
     }
 
-    /// <summary>Sends a 334 continuation carrying <paramref name="prompt"/> and returns the reply line.</summary>
     private async Task<string> ChallengeAsync(string prompt, StreamReader reader, StreamWriter writer)
     {
         await writer.WriteLineAsync(
@@ -303,7 +254,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
     private static string Decode(string base64) =>
         Encoding.UTF8.GetString(Convert.FromBase64String(base64.Trim()));
 
-    /// <summary>The body up to the lone dot that ends it, with dot-stuffing undone.</summary>
     private async Task<string> DataAsync(StreamReader reader)
     {
         var body = new StringBuilder();
@@ -321,7 +271,6 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
         return body.ToString();
     }
 
-    /// <summary>The address inside the angle brackets of a MAIL FROM or RCPT TO.</summary>
     private static string Address(string line)
     {
         var open = line.IndexOf('<', StringComparison.Ordinal);
@@ -332,6 +281,5 @@ internal sealed class LoopbackSmtpServer : IAsyncDisposable
             : line[(line.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim();
     }
 
-    /// <summary>The port as configuration spells it.</summary>
     public string PortSetting => Port.ToString(CultureInfo.InvariantCulture);
 }

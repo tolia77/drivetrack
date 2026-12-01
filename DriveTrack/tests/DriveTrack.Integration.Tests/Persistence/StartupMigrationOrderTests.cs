@@ -2,13 +2,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The migration ordering guarantee: migrations are applied at container start <em>before</em> the
-/// web host accepts requests. MigrationPipelineTests proves the migrator works; this proves
-/// the composition root still calls it, and still calls it first. Without this, deleting the
-/// await from Program.cs leaves the rest of the suite green and ships an app that serves
-/// against whatever schema happens to be there.
-/// </summary>
 public class StartupMigrationOrderTests
 {
     private static readonly string ProgramSource = File.ReadAllText(
@@ -23,16 +16,13 @@ public class StartupMigrationOrderTests
     [Fact]
     public void Composition_root_never_uses_EnsureCreated()
     {
-        // The schema comes only from migrations.
         Assert.DoesNotContain("EnsureCreated", ProgramSource, StringComparison.Ordinal);
     }
 
     [Fact]
     public void No_source_file_under_src_calls_EnsureCreated()
     {
-        // EnsureCreated appears nowhere, not only in the composition root, and
-        // Infrastructure is where someone would actually write it. The leading dot is what
-        // separates a call from the prose in DatabaseMigrator's documentation.
+        // The leading dot separates a call from prose mentioning EnsureCreated.
         var root = RepositoryLayout.Source.FullName;
 
         var offenders = Directory

@@ -8,17 +8,8 @@ using DriveTrack.Web.Components.Shared.DesignSystem;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// A refusal appears where the user is looking.
-/// <para>
-/// Two halves. A few codes the service raises with no field are really about one input - the
-/// capacity refusal is about the weight box - so the Blazor adapter pins them to that input and
-/// <c>DtFieldError</c> draws them under it; that is asserted through <see cref="FailureKeys"/> and
-/// the rendered banner. And after a refusal the first error on the screen is scrolled into view
-/// and focused, which only a browser can do - so, as for the dialog, it is asserted against the
-/// banner's own module, read as source: there is no JavaScript runner in this solution.
-/// </para>
-/// </summary>
+// The scroll-and-focus half is asserted against the banner's module source: this solution has no
+// JavaScript runner.
 public class FailureRevealTests
 {
     [Theory]
@@ -36,8 +27,7 @@ public class FailureRevealTests
     [Fact]
     public void The_capacity_refusal_as_the_service_raises_it_lands_on_the_weight_box()
     {
-        // The real shape, not just the code: DeliveryCapacity throws a DomainRuleException with no
-        // field, and that is what used to put it in the banner at the top of the dialog.
+        // DeliveryCapacity throws a DomainRuleException with no field.
         var failure = new DomainRuleException(ErrorCode.DELIVERY_EXCEEDS_VEHICLE_CAPACITY, "too heavy");
 
         Assert.Equal("PackageWeightKg", Assert.Single(FailureKeys.For(failure)).Field);
@@ -89,8 +79,6 @@ public class FailureRevealTests
     [Fact]
     public async Task A_claimed_capacity_refusal_leaves_the_banner_empty()
     {
-        // The delivery dialog claims the weight box, so the capacity refusal is drawn there and the
-        // banner has nothing to say about it.
         var failures = FailureKeys.For(
             new DomainRuleException(ErrorCode.DELIVERY_EXCEEDS_VEHICLE_CAPACITY, "too heavy"));
 
@@ -136,7 +124,6 @@ public class FailureRevealTests
         Assert.True(banner.Success, html);
         Assert.Contains(@"tabindex=""-1""", banner.Value, StringComparison.Ordinal);
 
-        // The screen's own danger sentence matches the same selector, so it must take focus too.
         var message = await ComponentRenderer.RenderAsync<DtFailureBanner>(
             new Dictionary<string, object?>
             {
@@ -146,7 +133,6 @@ public class FailureRevealTests
 
         Assert.Matches(@"<div[^>]*alert-danger[^>]*tabindex=""-1""", message);
 
-        // And a field error, for the box with no input of its own.
         var field = await ComponentRenderer.RenderAsync<DtFieldError>(
             new Dictionary<string, object?>
             {
@@ -184,13 +170,11 @@ public class FailureRevealTests
     [Fact]
     public void The_banner_reveals_only_when_a_new_non_empty_list_arrives()
     {
-        // Typing after a refusal re-renders with the same list; that must not scroll or steal focus.
         var source = SharedMarkup.ReadShared("DtFailureBanner.razor");
 
         Assert.Contains("ReferenceEquals(Failures, _seen)", source, StringComparison.Ordinal);
         Assert.Contains("_revealPending = Failures is { Count: > 0 };", source, StringComparison.Ordinal);
 
-        // And it is spent by the render that reveals, so the next unrelated render does nothing.
         var afterRender = source[source.IndexOf("OnAfterRenderAsync", StringComparison.Ordinal)..];
 
         Assert.Matches(@"if \(!_revealPending\)\s*\{\s*return;", afterRender);
@@ -200,8 +184,7 @@ public class FailureRevealTests
         // Best-effort: a module that fails to load must not take the circuit down after a refusal.
         Assert.Contains("catch (JSException)", afterRender, StringComparison.Ordinal);
 
-        // OnAfterRender never runs under static rendering, which is what keeps sign-in and register
-        // script-free; a reveal started anywhere else would reach the page during prerender too.
+        // The reveal starts only from OnAfterRender, which never runs under static rendering.
         Assert.Equal(1, SharedMarkup.Occurrences(source, "\"reveal\""));
     }
 
@@ -212,11 +195,9 @@ public class FailureRevealTests
 
         var scope = FunctionBody(module, "scopeOf");
 
-        // Read from the banner's own anchor, so stacked or unrelated dialogs cannot pick the region.
         Assert.Contains(@"anchor.closest(""dialog[open]"")", scope, StringComparison.Ordinal);
         Assert.Contains(@"anchor.closest(""main"")", scope, StringComparison.Ordinal);
 
-        // A page banner stands down while a dialog is open, so only the active region reveals.
         Assert.Matches(
             @"if \(document\.querySelector\(""dialog\[open\]""\)\)\s*\{\s*return null;",
             scope);
@@ -229,7 +210,6 @@ public class FailureRevealTests
     [Fact]
     public void Two_banners_on_one_list_reveal_once()
     {
-        // The page's banner and each dialog's are bound to one failure list, and each asks.
         var module = SharedMarkup.ReadShared("DtFailureBanner.razor.js");
         var reveal = FunctionBody(module, "reveal");
 
@@ -248,19 +228,16 @@ public class FailureRevealTests
     {
         var module = SharedMarkup.ReadShared("DtFailureBanner.razor.js");
 
-        // One selector covering both shapes, so querySelectorAll returns them in document order.
         Assert.Contains(
             @"const errorSelector = "".dt-field-error, .dt-banner[role=\""alert\""]"";",
             module,
             StringComparison.Ordinal);
 
-        // A field error hands focus to its control; a banner takes it itself.
         Assert.Contains(".form-control, .form-select, textarea", module, StringComparison.Ordinal);
         Assert.Contains(".input-group > .form-control", module, StringComparison.Ordinal);
 
         var now = FunctionBody(module, "revealIn");
 
-        // A box with no input of its own (signature pad, photo picker) focuses the sentence instead.
         Assert.Contains("wrapper?.querySelector(controlSelector) ?? error) : error", now, StringComparison.Ordinal);
         Assert.Contains("focus({ preventScroll: true })", now, StringComparison.Ordinal);
         Assert.Contains("scrollIntoView(", now, StringComparison.Ordinal);
@@ -275,7 +252,6 @@ public class FailureRevealTests
         Assert.Matches(@"reduceMotion\s*\?\s*""auto""\s*:\s*""smooth""", now);
     }
 
-    /// <summary>The body of a top-level function in the module, up to its closing brace.</summary>
     private static string FunctionBody(string module, string name)
     {
         var start = Regex.Match(

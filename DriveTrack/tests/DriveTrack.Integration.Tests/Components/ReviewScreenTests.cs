@@ -19,19 +19,6 @@ using ReviewsScreen = DriveTrack.Web.Components.Pages.Reviews.ReviewsPage;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// What the reviews screen actually renders, per role, with the capabilities stubbed.
-/// <para>
-/// A source scan cannot make these claims. "A dispatcher gets the collection and no actions" and "a
-/// client gets their own reviews and a way to write one" are properties of the output, and the file
-/// contains all the same words whether they hold or not.
-/// </para>
-/// <para>
-/// None of this is authorization. <c>IAccessGuard</c> inside the review service
-/// refuses a caller whatever this screen drew, and <c>ReviewTests</c> is where that is proved. What
-/// is asserted here is that the screen does not offer an action that could only ever fail.
-/// </para>
-/// </summary>
 public class ReviewScreenTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
@@ -64,12 +51,7 @@ public class ReviewScreenTests
             null),
     ];
 
-    /// <summary>
-    /// The caller's own deliveries, and deliberately not all reviewable. Delivery 8 is finished and
-    /// already carries one of <see cref="Mine"/>; delivery 10 is still in transit. Only delivery 9
-    /// may be reviewed, so a picker that offered any of the others — or a filter that had been
-    /// deleted — shows up as an extra option rather than as nothing at all.
-    /// </summary>
+    // Only delivery 9 is reviewable: 8 already has a review and 10 is still in transit.
     private static readonly AssignedDeliverySummary[] Own =
     [
         Delivery(8, DeliveryStatus.Delivered),
@@ -77,49 +59,38 @@ public class ReviewScreenTests
         Delivery(10, DeliveryStatus.InTransit),
     ];
 
-    /// <summary>The delivery in <see cref="Own"/> that is finished and not yet reviewed.</summary>
     private const int ReviewableDeliveryId = 9;
 
-    /// <summary>The heading row: the screen's title, and the one action a client has.</summary>
     private static readonly Regex PageHead = new(
         @"<div\b[^>]*class=""[^""]*\bdt-page-head\b[^""]*""[^>]*>(?<body>.*?)</div>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>A column heading.</summary>
     private static readonly Regex HeaderCell = new(
         @"<th\b[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The actions heading, which keeps its name without printing it.</summary>
     private static readonly Regex ActionsHeader = new(
         @"<th\b[^>]*class=""[^""]*\bdt-table-actions\b[^""]*""[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// One body row, so a claim can be made about every cell in every row rather than about the
-    /// page as a whole - which a single missing label would satisfy.
-    /// </summary>
     private static readonly Regex BodyRow = new(
         @"<tr\b[^>]*class=""[^""]*\bdt-table-row\b[^""]*""[^>]*>(?<body>.*?)</tr>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>One cell of a row, so a claim can be made cell by cell rather than row by row.</summary>
     private static readonly Regex Cell = new(
         @"<td\b[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The row's actions cell.</summary>
     private static readonly Regex ActionsCell = new(
         @"<td\b[^>]*class=""[^""]*\bdt-table-actions\b[^""]*""[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The per-cell name span, matched by the class this screen marks it with.</summary>
     private static readonly Regex LabelSpan = new(
         @"<span\b[^>]*class=""[^""]*\bdt-review-label\b[^""]*""[^>]*>(?<body>.*?)</span>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -128,8 +99,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task A_client_is_shown_what_they_wrote_and_a_way_to_write_another()
     {
-        // The author's own table, which carries no party at all, and the one
-        // action their role has.
         var html = await RenderAsync(UserRole.Client);
 
         Assert.Contains("dt-table-scroll", html, StringComparison.Ordinal);
@@ -138,16 +107,12 @@ public class ReviewScreenTests
         Assert.Contains("dt-review-create", html, StringComparison.Ordinal);
         Assert.Contains("Написати відгук", html, StringComparison.Ordinal);
 
-        // Their own verdicts, both of them.
         Assert.Contains("усе було чудово", html, StringComparison.Ordinal);
         Assert.Contains("запізнилися на дві години", html, StringComparison.Ordinal);
 
-        // At the surface, the author's table has no party column, so no counterparty's name
-        // is rendered even though the moderation stub beside it carries two.
         Assert.DoesNotContain("Тарас Шевченко", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Марія Коваль", html, StringComparison.Ordinal);
 
-        // Their own delete is confirmed like any other destructive action.
         Assert.Contains("dt-review-delete", html, StringComparison.Ordinal);
         Assert.Contains("dt-confirm-accept", html, StringComparison.Ordinal);
     }
@@ -155,18 +120,13 @@ public class ReviewScreenTests
     [Fact]
     public async Task A_dispatcher_is_shown_every_review_and_offered_no_way_to_touch_one()
     {
-        // Reading against writing, rendered. The one role whose answer differs between reading and
-        // writing, and the reason an action is absent rather than disabled: a dispatcher's edit
-        // could only ever be refused by the guard.
         var html = await RenderAsync(UserRole.Dispatcher);
 
         Assert.Equal(All.Length, SharedMarkup.Occurrences(html, "dt-table-row"));
 
-        // Both parties named, which is what the moderation shape exists for.
         Assert.Contains("Олена Петренко", html, StringComparison.Ordinal);
         Assert.Contains("Тарас Шевченко", html, StringComparison.Ordinal);
 
-        // A review of a delivery nobody was assigned to says so rather than rendering an empty cell.
         Assert.Contains("Без водія", html, StringComparison.Ordinal);
 
         Assert.DoesNotContain("dt-review-create", html, StringComparison.Ordinal);
@@ -177,9 +137,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task An_administrator_moderates_and_is_offered_no_way_to_author()
     {
-        // Moderation without authorship, rendered: an administrator edits and deletes anything and
-        // writes nothing. The absent create action is the half a reader will take for an omission,
-        // and it is the product decision.
         var html = await RenderAsync(UserRole.Admin);
 
         Assert.Equal(All.Length, SharedMarkup.Occurrences(html, "dt-table-row"));
@@ -195,8 +152,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task A_driver_is_told_whose_screen_this_is_rather_than_shown_an_empty_table()
     {
-        // The party a review judges. An empty table would read as "nobody has written anything",
-        // which is a different and false claim - and every review route refuses them anyway.
         var html = await RenderAsync(UserRole.Driver);
 
         Assert.Contains("dt-review-refused", html, StringComparison.Ordinal);
@@ -208,10 +163,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task Every_rating_wears_the_class_its_band_earned_and_never_a_colour()
     {
-        // The band is Domain's reading of the number, the class is what that band looks like, and
-        // the colour is a token the stylesheet owns. A literal colour in the markup would be caught
-        // by the token scanner; a threshold in the markup would be caught by nothing, which is why
-        // the class is looked up rather than computed here.
         var client = await RenderAsync(UserRole.Client);
         var admin = await RenderAsync(UserRole.Admin);
 
@@ -219,7 +170,6 @@ public class ReviewScreenTests
         Assert.Contains(ReviewViews.ClassFor(RatingBand.Unfavourable), client, StringComparison.Ordinal);
         Assert.Contains(ReviewViews.ClassFor(RatingBand.Neutral), admin, StringComparison.Ordinal);
 
-        // And no colour anywhere in the rendered page.
         Assert.DoesNotContain("#", ColourCandidates(client));
         Assert.DoesNotContain("#", ColourCandidates(admin));
     }
@@ -227,10 +177,6 @@ public class ReviewScreenTests
     [Fact]
     public void Each_band_resolves_to_the_token_the_palette_already_declared()
     {
-        // The other half of the claim above, which a render cannot make: the class names have to
-        // reach rules, and those rules have to resolve to the --dt-rating-* custom properties
-        // _tokens.scss already publishes. A class with no rule behind it is the defect the whole
-        // icon enum exists to prevent, wearing a different hat.
         var theme = File.ReadAllText(Path.Combine(
             RepositoryLayout.ProjectDirectory("DriveTrack.Web"), "Styles", "_theme.scss"));
 
@@ -241,18 +187,12 @@ public class ReviewScreenTests
                      (RatingBand.Unfavourable, "--dt-rating-unfavourable"),
                  })
         {
-            // The class the component asks for, minus the shared "dt-rating" prefix, is the
-            // selector; the token is what its one declaration resolves to.
             var selector = "." + ReviewViews.ClassFor(band).Split(' ')[1];
             var rule = Rule(theme, selector);
 
             Assert.Contains("var(" + token + ")", rule, StringComparison.Ordinal);
         }
 
-        // And the absence case, which must not wear any of the three: no verdict is not a verdict.
-        // It has a token of its own now - `rating-unrated`, which the palette declares as the muted
-        // ink and documents as "not a verdict colour" - so the claim is named band by band rather
-        // than by the `--dt-rating-` prefix the fourth state now shares with them.
         var none = Rule(theme, "." + ReviewViews.NoRatingClass.Split(' ')[1]);
 
         Assert.Contains("var(--dt-rating-unrated)", none, StringComparison.Ordinal);
@@ -271,8 +211,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task Every_action_on_the_screen_carries_an_icon_beside_its_text()
     {
-        // Icons on every action. Asserted by counting rather than by naming, because the failure
-        // this catches is a button added later without one - which no named assertion would notice.
         var html = await RenderAsync(UserRole.Admin);
 
         var buttons = Regex.Matches(
@@ -295,9 +233,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task Nothing_on_the_screen_is_written_in_English()
     {
-        // Translation as the rendered page rather than as a source scan. UserFacingTextTests reads
-        // the markup and cannot see a key that resolves to an English value or to the key itself,
-        // which is exactly what a missing resource entry looks like.
         foreach (var role in new[] { UserRole.Client, UserRole.Dispatcher, UserRole.Admin, UserRole.Driver })
         {
             var text = Regex.Replace(
@@ -319,18 +254,11 @@ public class ReviewScreenTests
     [Fact]
     public async Task The_write_dialog_offers_the_scale_and_opens_on_its_default()
     {
-        // The control cannot present a number the check constraint would refuse,
-        // because its options are the scale's own values - and an unfilled form opens on the top of
-        // it rather than on a complaint nobody made.
         var html = await RenderAsync(UserRole.Client);
 
-        // Scoped to the rating control. Scraped from the whole page, this assertion would depend on
-        // the ids the delivery picker beside it happens to carry - and "no option says 6" would
-        // pass or fail on a stub delivery's row id rather than on the scale.
         var options = OptionValues(html, "review-rating");
 
-        // Minimum to Maximum inclusive, which is a count rather than an end: passing Maximum as the
-        // count is only right while Minimum happens to be 1.
+        // Range takes a count, not an end.
         var expected = Enumerable
             .Range(RatingScale.Minimum, RatingScale.Maximum - RatingScale.Minimum + 1)
             .Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -338,9 +266,6 @@ public class ReviewScreenTests
 
         Assert.Equal(expected, options);
 
-        // Which one it opens on, not only which ones it offers. The list above says nothing about
-        // selection, so a form that opened on 1 - the complaint nobody made - would pass a test
-        // whose name says otherwise.
         Assert.Equal(
             RatingScale.Default.ToString(System.Globalization.CultureInfo.InvariantCulture),
             SelectedOption(html, "review-rating"));
@@ -359,10 +284,7 @@ public class ReviewScreenTests
     [InlineData(4.999)]
     public void The_number_a_reader_sees_and_the_band_it_wears_are_read_off_one_value(double average)
     {
-        // The roster renders an average through a one-decimal format and classes it through
-        // RatingScale.Band. Handed the raw double, 3.96 formats as "4" and bands as neutral, and
-        // the reader sees a four wearing the middling colour - each half right on its own. So the
-        // rounding happens once and both halves read the rounded number.
+        // Rounded once so the shown figure and its band agree: raw 3.96 formats as "4" but bands as neutral.
         var shown = double.Parse(
             ReviewViews.Format(average),
             System.Globalization.CultureInfo.CurrentCulture);
@@ -373,11 +295,6 @@ public class ReviewScreenTests
     [Fact]
     public async Task The_delivery_picker_offers_only_what_may_still_be_reviewed()
     {
-        // The two conditions on a reviewable delivery as the client meets them: a delivery that has
-        // been carried, and one they have not already written about. The stub carries a
-        // counter-example to each - an InTransit parcel and a finished one that already has a
-        // review - so a filter deleted from the screen shows up here as an extra option rather than
-        // as nothing at all.
         var html = await RenderAsync(UserRole.Client);
 
         Assert.Equal(
@@ -388,9 +305,7 @@ public class ReviewScreenTests
     [Fact]
     public async Task The_picker_reads_every_review_and_every_delivery_rather_than_a_page_of_either()
     {
-        // The table's page holds only the first review, so the review of delivery 8 is not on it;
-        // and a paged delivery read would answer nothing at all. The picker still leaves 8 out and
-        // still offers 9, because both of its reads are the unpaged ones.
+        // The review of delivery 8 is not on the table's page; the picker must still exclude it via its unpaged reads.
         var html = await RenderAsync(
             UserRole.Client,
             reviews: new StubReviews(paged: [Mine[0]]),
@@ -404,27 +319,18 @@ public class ReviewScreenTests
     [Fact]
     public async Task A_client_with_nothing_left_to_review_is_told_so_instead_of_being_offered_the_action()
     {
-        // The action's form opens on the picker above. With nothing in it the form posts no
-        // delivery and is answered "no such delivery" - a true sentence about a question the client
-        // did not ask - so the action is absent and the rule it would have failed is stated.
         var html = await RenderAsync(UserRole.Client, deliveries: [Delivery(10, DeliveryStatus.InTransit)]);
 
         Assert.DoesNotContain("dt-review-create", html, StringComparison.Ordinal);
         Assert.Contains("dt-review-nothing-to-review", html, StringComparison.Ordinal);
 
-        // Their own reviews are still there: having nothing left to write is not having written
-        // nothing.
         Assert.Equal(Mine.Length, SharedMarkup.Occurrences(html, "dt-table-row"));
     }
 
     [Fact]
     public async Task The_screen_carries_its_heading_and_a_client_s_one_action_in_the_shared_page_head()
     {
-        // <h1> rather than <h2>: `FocusOnNavigate Selector="h1"` in Routes.razor looks for one, and
-        // on a page without it a keyboard user keeps the focus the previous screen had. In the
-        // shared heading row because the product has one heading shape - and the write action is
-        // about the collection the heading names rather than about any row in it, which is why it
-        // belongs beside the title instead of loose in a Bootstrap row underneath it.
+        // <h1>: FocusOnNavigate Selector="h1" in Routes.razor looks for one.
         var html = await RenderAsync(UserRole.Client);
 
         var head = PageHead.Match(html);
@@ -435,11 +341,8 @@ public class ReviewScreenTests
 
         Assert.Contains("<h1", body, StringComparison.Ordinal);
 
-        // The heading carries the glyph the navigation already uses for this destination.
         Assert.Contains("<svg", body, StringComparison.Ordinal);
 
-        // Found by its hook and only then asserted about by its colour, because `btn btn-primary`
-        // is what a create action looks like rather than what one is.
         Assert.Contains("dt-review-create", body, StringComparison.Ordinal);
         Assert.Contains("btn-primary", body, StringComparison.Ordinal);
     }
@@ -451,10 +354,6 @@ public class ReviewScreenTests
     public async Task A_role_with_nothing_to_write_gets_the_same_heading_row_holding_only_the_title(
         UserRole role)
     {
-        // The head is unconditional and its action is not. A dispatcher reads the collection, an
-        // administrator moderates it and a driver is refused it outright - none of the three
-        // authors a review - so the row holds the title alone, which is the shape the
-        // administration group already settled for a screen with no action of its own.
         var html = await RenderAsync(role);
 
         var head = PageHead.Match(html);
@@ -473,19 +372,14 @@ public class ReviewScreenTests
     [InlineData(UserRole.Admin)]
     public async Task Every_row_action_sits_in_the_shared_actions_cell(UserRole role)
     {
-        // DtDataTable right-aligns the trailing cell through `.dt-table-row ::deep
-        // td.dt-table-actions`, so a cell that does not wear the class its own heading wears is a
-        // cell the shared rule cannot reach. Both tables here marked it `dt-row-actions` and styled
-        // it themselves as a flex row - which ignores `text-align` outright, so the move and the
-        // deletion of that rule are one change rather than two.
+        // DtDataTable right-aligns the trailing cell via `td.dt-table-actions`, so the cell must wear that class.
         var html = await RenderAsync(role);
 
         var cells = ActionsCell.Matches(html)
             .Select(match => match.Groups["body"].Value)
             .ToArray();
 
-        // Before the count, because `0 == 0` is what a screen that rendered no rows at all would
-        // answer - and the loop below would then assert nothing.
+        // Before the count: 0 == 0 would pass with no rows rendered.
         Assert.NotEmpty(cells);
 
         Assert.Equal(SharedMarkup.Occurrences(html, "dt-table-row"), cells.Length);
@@ -496,18 +390,12 @@ public class ReviewScreenTests
             Assert.Contains("dt-review-delete", cell, StringComparison.Ordinal);
         }
 
-        // The retired class, gone from the screen rather than merely unused: a stylesheet rule and
-        // a markup hook that no longer meet are how a screen ends up half-migrated.
         Assert.DoesNotContain("dt-row-actions", html, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task A_dispatcher_gets_a_head_and_rows_of_the_same_width_and_no_actions_column()
     {
-        // Reading against writing as a layout claim rather than a capability one. The heading and
-        // the cell are gated on the same predicate, and they have to stay paired: hide one without
-        // the other and the table below the head is a column narrower than the head above it, so
-        // every value in every row is announced and painted under the wrong name.
         var html = await RenderAsync(UserRole.Dispatcher);
 
         var columns = HeaderCell.Matches(html).Count;
@@ -525,8 +413,6 @@ public class ReviewScreenTests
             Assert.Equal(columns, Cell.Matches(row).Count);
         }
 
-        // And neither side carries an actions column at all: the class is DtDataTable's hook for
-        // the trailing cell, so its absence is the absence of the column rather than of a button.
         Assert.DoesNotContain("dt-table-actions", html, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-row-actions", html, StringComparison.Ordinal);
     }
@@ -536,9 +422,6 @@ public class ReviewScreenTests
     [InlineData(UserRole.Admin)]
     public async Task The_actions_column_keeps_its_name_without_printing_it(UserRole role)
     {
-        // The buttons under it say what they do, so a column name printed above them competes with
-        // them for the same width - and a column with no name at all leaves a screen reader moving
-        // by cell with one unlabelled column. Hidden, not dropped, as on every other table here.
         var html = await RenderAsync(role);
 
         var actions = ActionsHeader.Match(html);
@@ -555,10 +438,6 @@ public class ReviewScreenTests
         UserRole role,
         string value)
     {
-        // `dt-reviews` is the only wrapper in the product with two possible occupants, and no role
-        // is shown both - so `PhoneLayoutTests` can only ever check the one its renderer draws.
-        // The other would sit outside the wrapper with every collapse rule matching nothing and
-        // that class still green, which is the gap this closes from the screen's own side.
         var html = await RenderAsync(role);
 
         var body = PhoneLayoutTests.BodyOf(html, "dt-reviews");
@@ -566,9 +445,6 @@ public class ReviewScreenTests
         Assert.Contains("dt-table-scroll", body, StringComparison.Ordinal);
         Assert.Contains("dt-table-row", body, StringComparison.Ordinal);
 
-        // And it is this role's table rather than merely a table: the author's list renders a
-        // verdict the moderation list is not asked for here, and the moderation list names a party
-        // the author's type has no field for at all.
         Assert.Contains(value, body, StringComparison.Ordinal);
     }
 
@@ -578,21 +454,7 @@ public class ReviewScreenTests
     [InlineData(UserRole.Admin)]
     public async Task Every_cell_carries_its_own_name_for_the_phone_layout(UserRole role)
     {
-        // Below the phone breakpoint the head is dropped rather than hidden: a table laid out as
-        // blocks is no longer a table to a screen reader - the implicit table, row and cell roles
-        // go with the `display` they came from - so a `<thead>` left in place would name columns
-        // that no longer exist to be announced under. The label inside each cell is what replaces
-        // it, and that only works if every cell has one.
-        //
-        // Every table a role is shown, which is three cases rather than two: a client gets the
-        // author's list, an administrator the moderation one, and a dispatcher that same
-        // moderation table minus its actions column. The dispatcher is the case most likely to
-        // drift, because it is the only one whose columns and cells are both gated.
-        //
-        // Cell by cell rather than by counting labels against cells across the row: two labels in
-        // one cell and none in the next is the same total and a card with an unnamed line in it.
-        // And the label is checked against the heading of the column it is in, because a label that
-        // exists and reads wrongly names the value rather than failing to name it.
+        // Below the phone breakpoint the head is dropped, so every cell needs its own label naming its column.
         var html = await RenderAsync(role);
 
         var columns = HeaderCell.Matches(html)
@@ -626,7 +488,6 @@ public class ReviewScreenTests
         }
     }
 
-    /// <summary>The text of every declaration in one rule of a stylesheet.</summary>
     private static string Rule(string stylesheet, string selector)
     {
         var match = Regex.Match(
@@ -640,19 +501,9 @@ public class ReviewScreenTests
         return match.Groups["body"].Value;
     }
 
-    /// <summary>
-    /// The rendered page with its Cyrillic content removed, so a stray hex colour is visible. A
-    /// weaker check than the token scanner and aimed at a different place: that one reads the
-    /// stylesheets, this one reads what a component put in an attribute.
-    /// </summary>
     private static string ColourCandidates(string html) =>
         Regex.Replace(html, @"[^#0-9a-fA-F]", " ", RegexOptions.None, TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// The screen as an administrator meets it, for <c>PhoneLayoutTests</c> to read the wrapper out
-    /// of. An administrator rather than the default role of nothing: that class asks for a screen
-    /// that actually draws a table, and a driver is shown a sentence instead of one.
-    /// </summary>
     internal static Task<string> RenderReviewsAsync() => RenderAsync(UserRole.Admin);
 
     private static Task<string> RenderAsync(
@@ -670,7 +521,6 @@ public class ReviewScreenTests
                     new StubDeliveries(deliveries ?? Own, pagedDeliveries));
             });
 
-    /// <summary>One of the caller's own deliveries, in a chosen state.</summary>
     private static AssignedDeliverySummary Delivery(int id, DeliveryStatus status) =>
         new(
             id,
@@ -685,22 +535,7 @@ public class ReviewScreenTests
             Noon,
             false);
 
-    /// <summary>
-    /// The values of the options inside one named select, and only that one.
-    /// <para>
-    /// Scoped rather than scraped from the whole page: the rating control and the delivery picker
-    /// both render options, so a page-wide scrape makes an assertion about one of them depend on
-    /// the ids the other happens to carry.
-    /// </para>
-    /// </summary>
-    /// <summary>
-    /// The value of the one option a select opens on.
-    /// <para>
-    /// Static server rendering marks it: the renderer knows the bound value and writes
-    /// <c>selected</c> onto the matching option, which is the only way a form rendered without a
-    /// circuit could show a default at all.
-    /// </para>
-    /// </summary>
+    // Static rendering writes `selected` onto the option matching the bound value.
     private static string SelectedOption(string html, string selectId)
     {
         var select = SelectBody(html, selectId);
@@ -740,7 +575,6 @@ public class ReviewScreenTests
             .Select(match => match.Groups["value"].Value),
     ];
 
-    /// <summary>A signed-in caller of a chosen role, and nothing else the screen reads.</summary>
     private sealed class StubCaller(UserRole role) : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -754,15 +588,7 @@ public class ReviewScreenTests
         public ClientId? ClientId => new(3);
     }
 
-    /// <summary>
-    /// Both review lists, answered without a database. Every write throws: a static render never
-    /// reaches one, so a screen that called it during rendering would fail loudly rather than pass
-    /// quietly.
-    /// </summary>
-    /// <param name="paged">
-    /// What the paged author list answers, when it is not every review - a page that does not hold
-    /// the review the picker has to know about.
-    /// </param>
+    // Every write throws, so a render that called one fails loudly.
     private sealed class StubReviews(IReadOnlyList<AuthoredReviewSummary>? paged = null) : IReviewService
     {
         public Task<Paged<ReviewSummary>> ListAsync(
@@ -798,12 +624,6 @@ public class ReviewScreenTests
             throw new NotSupportedException("The reviews screen shows no driver ratings.");
     }
 
-    /// <summary>
-    /// The caller's own deliveries, which is the only thing this screen asks the delivery
-    /// capability for — the picker in the write dialog.
-    /// </summary>
-    /// <param name="deliveries">Every one of the caller's deliveries: the unpaged answer.</param>
-    /// <param name="paged">What a paged read answers, when it is not every delivery.</param>
     private sealed class StubDeliveries(
         IReadOnlyList<AssignedDeliverySummary> deliveries,
         IReadOnlyList<AssignedDeliverySummary>? paged = null)

@@ -6,15 +6,8 @@ using Npgsql;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// End to end against a real PostgreSQL 18 container: migrations are the only
-/// schema authority, they are applied deterministically before the app serves, a second run
-/// is a no-op, and an unreachable database fails loudly instead of pretending the schema is
-/// there.
-/// </summary>
 public class MigrationPipelineTests(PostgresFixture postgres)
 {
-    /// <summary>A port nothing listens on, used to prove the migrator does not swallow failures.</summary>
     private const string UnreachableConnectionString =
         "Host=127.0.0.1;Port=1;Database=drivetrack;Username=drivetrack;Password=none;" +
         "Timeout=2;Command Timeout=2";
@@ -37,10 +30,8 @@ public class MigrationPipelineTests(PostgresFixture postgres)
         Assert.NotEmpty(applied);
         Assert.Empty(pending);
 
-        // The model and the migration history agree - no drift between the two.
         Assert.False(context.Database.HasPendingModelChanges());
 
-        // The pipeline is real: the history table exists in the database itself.
         Assert.True(await TestDatabase.TableExistsAsync(
             database.ConnectionString, "__EFMigrationsHistory", cancellationToken));
     }
@@ -60,7 +51,6 @@ public class MigrationPipelineTests(PostgresFixture postgres)
                 .ToArray();
         }
 
-        // Second start against the same volume.
         await database.Migrator.MigrateAsync(cancellationToken);
 
         await using var afterSecond = await database.CreateContextAsync(cancellationToken);

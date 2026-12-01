@@ -3,51 +3,26 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Localization;
 
-/// <summary>
-/// Translated user-facing text as a standing guard rather than a one-off clean-up.
-/// <para>
-/// The scaffolded English removed by hand would reappear the first time a later change
-/// pastes in a generated component - which is how it arrived in the first place. So the rule is
-/// asserted over the source: no rendered text node in any <c>.razor</c> file may contain a run of
-/// Latin letters, because a literal that survives there is by definition one that never became a
-/// resource key.
-/// </para>
-/// </summary>
 public class UserFacingTextTests
 {
-    /// <summary>
-    /// The one allowed Latin run: the product name, which is a proper noun and is not translated.
-    /// Kept as an allowlist of exactly one so adding a second requires a deliberate decision.
-    /// </summary>
     private static readonly string[] AllowedWords = ["DriveTrack"];
 
-    /// <summary>
-    /// A Razor expression: <c>@Token</c> plus an optional balanced index or call. The whitespace
-    /// before the bracket matters: <c>@if (ShowRequestId)</c> is written with a space, and without
-    /// it only <c>@if</c> would be removed, leaving the identifier behind as a false offender.
-    /// </summary>
+    // Whitespace before the bracket matters: `@if (X)` would otherwise leave X behind as a false offender.
     private static readonly Regex RazorExpression = new(
         @"@[A-Za-z_][A-Za-z0-9_.]*(\s*\[[^\]]*\]|\s*\([^)]*\))?",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>Text between the end of one tag and the start of the next.</summary>
     private static readonly Regex TextNode = new(
         @">([^<]*)<",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>Three or more consecutive Latin letters: a word, not an artefact.</summary>
     private static readonly Regex LatinWord = new(
         @"[A-Za-z]{3,}",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// The attributes a user actually reads. Scanning every attribute would drown in <c>class</c>,
-    /// <c>href</c> and <c>id</c> values, which are markup rather than prose - so the set is named,
-    /// and a new user-facing attribute joins it deliberately.
-    /// </summary>
     private static readonly string[] UserFacingAttributes =
     [
         "title",
@@ -61,12 +36,7 @@ public class UserFacingTextTests
         "aria-placeholder",
     ];
 
-    /// <summary>
-    /// The Razor directives that are compiler instructions rather than rendered markup. Only these
-    /// are dropped: a line beginning with any other <c>@</c> expression - <c>@Body</c>,
-    /// <c>@if (...)</c>, <c>@foreach (...)</c> - is markup, and dropping the whole line would take
-    /// any English sitting after the expression with it.
-    /// </summary>
+    // Only true directives are dropped; other @ lines are markup.
     private static readonly string[] Directives =
     [
         "@page",
@@ -88,13 +58,11 @@ public class UserFacingTextTests
         "@functions",
     ];
 
-    /// <summary>A complete tag, so attributes are read only where attributes live.</summary>
     private static readonly Regex Tag = new(
         @"<[^>]*>",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>An attribute and its double-quoted value.</summary>
     private static readonly Regex Attribute = new(
         @"(?<name>[A-Za-z-]+)\s*=\s*""(?<value>[^""]*)""",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
@@ -133,9 +101,6 @@ public class UserFacingTextTests
     [Fact]
     public void No_component_renders_a_literal_Latin_word_in_a_user_facing_attribute()
     {
-        // NavMenu.razor's title="Navigation menu" was one of the leaks fixed by hand,
-        // and it lives in an attribute - invisible to a scan that only reads text nodes. A tooltip is
-        // as user-facing as a paragraph, so the same rule and the same allowlist apply.
         var offenders = new List<string>();
 
         foreach (var path in ComponentFiles())
@@ -169,8 +134,6 @@ public class UserFacingTextTests
     [Fact]
     public void The_error_page_no_longer_carries_the_development_mode_block()
     {
-        // Scaffold noise, English and dead weight all at once. Deleted rather than
-        // translated - nobody wants a Ukrainian explanation of the ASPNETCORE_ENVIRONMENT variable.
         var errorPage = File.ReadAllText(Path.Combine(
             RepositoryLayout.ProjectDirectory("DriveTrack.Web"),
             "Components", "Pages", "Errors", "ErrorPage.razor"));
@@ -185,11 +148,6 @@ public class UserFacingTextTests
             "*.razor",
             SearchOption.AllDirectories);
 
-    /// <summary>
-    /// Removes everything that is not rendered markup: comments, <c>@code</c> and <c>@{}</c> blocks,
-    /// and directive lines. C# inside a component is code, and prose explaining a rule is not a
-    /// breach of it.
-    /// </summary>
     private static string StripNonMarkup(string source)
     {
         source = Regex.Replace(source, @"@\*.*?\*@", " ", RegexOptions.Singleline, TimeSpan.FromSeconds(5));
@@ -202,11 +160,7 @@ public class UserFacingTextTests
         return string.Join('\n', lines);
     }
 
-    /// <summary>
-    /// True for a line that is a Razor directive and nothing else. The name has to end at the
-    /// directive - <c>@using</c> is one, <c>@usingTheThing</c> is an expression - or the check would
-    /// swallow markup by prefix.
-    /// </summary>
+    // The name must end at the directive: `@usingTheThing` is an expression.
     private static bool IsDirectiveLine(string line)
     {
         var trimmed = line.TrimStart();
@@ -218,7 +172,6 @@ public class UserFacingTextTests
                     || !char.IsLetterOrDigit(trimmed[directive.Length])));
     }
 
-    /// <summary>Removes a <c>@code { … }</c> or <c>@{ … }</c> block, braces balanced.</summary>
     private static string RemoveBraceBlocks(string source, string opener)
     {
         var start = source.IndexOf(opener, StringComparison.Ordinal);
@@ -259,7 +212,6 @@ public class UserFacingTextTests
         return source;
     }
 
-    /// <summary>Removes Razor expressions, brace blocks and the allowed brand name from a text node.</summary>
     private static string Strip(string text)
     {
         text = RazorExpression.Replace(text, " ");

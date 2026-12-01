@@ -5,15 +5,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The access-denied page asserted over HTTP, beside <c>NotFoundDeliveryTests</c>.
-/// <para>
-/// The page is the destination of the cookie handler's <c>AccessDeniedPath</c> and of the route
-/// view's refusal, so two redirects lead here — and neither of them would notice the page becoming
-/// unroutable or losing <c>[AllowAnonymous]</c>. The second is the worse failure: without it the
-/// page is refused for the same reason the caller was sent here, and the redirect loops.
-/// </para>
-/// </summary>
 public class AccessDeniedDeliveryTests(PostgresFixture postgres)
 {
     [Fact]
@@ -27,8 +18,7 @@ public class AccessDeniedDeliveryTests(PostgresFixture postgres)
             new Uri("/access-denied", UriKind.Relative),
             cancellationToken);
 
-        // 200 rather than a redirect: a page that bounced an anonymous caller to sign-in would be
-        // the loop this page exists to break.
+        // A redirect to sign-in here would loop.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -36,9 +26,7 @@ public class AccessDeniedDeliveryTests(PostgresFixture postgres)
         Assert.Contains("<h1", body, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(@"href=""/""", body, StringComparison.Ordinal);
 
-        // Decoded, because the framework's default HTML encoder writes every non-Latin character
-        // as a numeric reference. Read from the catalogue rather than typed here, so improving the
-        // wording does not mean editing an assertion.
+        // Decoded: the default HTML encoder writes non-Latin characters as numeric references.
         var text = WebUtility.HtmlDecode(body);
 
         Assert.Contains(UiTextValue("AccessDeniedTitle"), text, StringComparison.Ordinal);

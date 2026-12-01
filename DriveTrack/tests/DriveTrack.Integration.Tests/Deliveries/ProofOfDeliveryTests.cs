@@ -15,31 +15,11 @@ using Microsoft.Extensions.Localization;
 
 namespace DriveTrack.Integration.Tests.Deliveries;
 
-/// <summary>
-/// Proof of delivery over HTTP, against the real <c>Program.cs</c> pipeline and a real PostgreSQL,
-/// with the object store answered inside the process.
-/// <para>
-/// Three halves of this can only be asserted here. The first is the guard-then-store ordering: that
-/// a capture the guard refuses leaves the store untouched, and that a store which throws leaves no
-/// proof row — claims about what happens on either side of the port, which is what the fake exists
-/// to make visible. The second is the proof-required precondition, which has to hold identically
-/// for an administrator, a dispatcher and the assigned driver, because the whole point of putting
-/// it at one site was that it could not be role-branched. The third is the proof disclosure matrix:
-/// who is told the capturer's name is decided in the capability's mapping step against the caller,
-/// so the claim is about what a particular signed-in caller receives on the wire.
-/// </para>
-/// </summary>
 public class ProofOfDeliveryTests(PostgresFixture postgres)
 {
-    // =====================================================================================
-    // Capturing
-    // =====================================================================================
-
     [Fact]
     public async Task A_capture_stores_every_asset_and_answers_the_proof()
     {
-        // The matrix's first row, end to end: the assets reach the store, one proof row and its
-        // assets commit together, and the view that comes back describes both.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -70,34 +50,25 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
             var assets = view.GetProperty("assets").EnumerateArray().ToArray();
 
-            // Exactly two, and the signature first: one signature and one photograph went up, and a
-            // collection binder that swept every file into the photograph list would produce three.
+            // A binder sweeping every file into photographs would produce three.
             Assert.Equal(2, assets.Length);
             Assert.Equal(nameof(ProofAssetKind.Signature), assets[0].GetProperty("kind").GetString());
             Assert.Equal("image/png", assets[0].GetProperty("contentType").GetString());
             Assert.Equal(nameof(ProofAssetKind.Photo), assets[1].GetProperty("kind").GetString());
         }
 
-        // The bytes really arrived, and they are the bytes that were sent - not a truncated,
-        // re-encoded or empty stand-in for them.
         Assert.Equal(2, store.Saved.Count);
         Assert.Equal(ProofApi.Png, store.Saved[0].Content);
         Assert.Equal("image/png", store.Saved[0].ContentType);
 
-        // And they arrived on a token nobody can cancel. These writes run after CommitAsync, so a
-        // client that hangs up between the commit and the first upload would otherwise abandon the
-        // evidence a committed, immutable proof already names - unfixable afterwards,
-        // because a second capture is refused with DELIVERY_PROOF_ALREADY_CAPTURED. Passing the
-        // request's token down here instead looks like an ordinary tidy-up and breaks nothing else
-        // in this suite, which is why the token is asserted rather than left to the reader.
+        // The writes run after the commit, so they must use a non-cancellable token or a hang-up loses
+        // evidence a committed proof already names.
         Assert.All(store.Saved, saved => Assert.False(saved.Token.CanBeCanceled));
     }
 
     [Fact]
     public async Task A_shouted_content_type_is_kept_in_its_one_lower_case_spelling()
     {
-        // MIME types are case-insensitive, so IMAGE/JPEG is accepted - and then normalised once, so
-        // the view, the column and the stored object all carry the same spelling.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -144,11 +115,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_committed_storage_key_resolves_in_the_store()
     {
-        // The ordering's guarantee, read off both sides at once: the keys the database holds are
-        // exactly the keys the store was written under, so a committed proof can be shown. The
-        // equality is what carries it in both directions - an object the row does not name would
-        // fail it just as a named key with no object would, and the first of those is the permanent,
-        // unfindable garbage this ordering exists to make impossible.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -181,7 +147,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             store.Saved.Select(saved => saved.Key).Order(StringComparer.Ordinal),
             keys);
 
-        // And the column holds a key rather than anything a browser could follow.
         Assert.All(stored.Assets, asset =>
         {
             Assert.DoesNotContain("://", asset.StorageKey, StringComparison.Ordinal);
@@ -192,16 +157,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_dispatcher_may_capture_and_is_told_who_did()
     {
-        // The permissive half of RequireAssignedDriver, which nothing else here reaches: every other
-        // capture in this suite is the assigned driver's, so "or dispatch" was asserted only by its
-        // refusals. Capture is not reserved to a driver - it is reserved to whoever the status
-        // change is reserved to - and dispatch closing a delivery from the board with
-        // the evidence in hand is the case that says so.
-        //
-        // It is also the only path in the product that both writes a proof and answers a non-null
-        // capturedByName, because the capturer is disclosed to dispatch alone: a driver capturing
-        // their own proof is told nothing about themselves. So the mapping step's populated arm runs
-        // here and nowhere else.
+        // The only path that answers a non-null capturedByName: dispatch capturing.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -221,9 +177,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
         var view = await FleetApi.DataAsync(captured, cancellationToken);
 
-        // FleetApi.TokenAsync creates a dispatcher called Диспетчер Тестовий, and the capture's own
-        // response is what carries the name - not a second read afterwards, which would prove only
-        // that GetAsync resolves one.
         Assert.Equal("Диспетчер Тестовий", view.GetProperty("capturedByName").GetString());
         Assert.Equal(2, store.Saved.Count);
     }
@@ -231,8 +184,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_capture_on_a_delivered_parcel_is_allowed()
     {
-        // Late capture. The parcel arrived before anyone had a chance to photograph it, and
-        // refusing the evidence afterwards would leave the gap this capability exists to close.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -251,8 +202,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
         await MoveAsync(client, driver.Token, deliveryId, DeliveryStatus.InTransit, cancellationToken);
 
-        // Closed on the note arm of the proof-required gate, which is exactly the case late capture
-        // is about: there was no proof at the time.
         await MoveAsync(
             client,
             driver.Token,
@@ -269,9 +218,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_second_capture_is_refused_and_the_first_is_untouched()
     {
-        // Immutable proof: a proof is evidence, and evidence that can be replaced is not evidence.
-        // The claim is both halves - refused, and the existing row unchanged - because a path that
-        // deleted before it inserted would satisfy the first alone.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -314,26 +260,14 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             first.GetProperty("capturedAt").GetString(),
             second.GetProperty("capturedAt").GetString());
 
-        // And the refused capture wrote nothing: still the first capture's two objects and no more.
-        // This refusal was always cheap - the reading scope answers it before any key is minted -
-        // so what the count pins is that moving the writes past the commit did not make it
-        // expensive. The refusals that used to cost objects are the ones no early check can reach,
-        // and those are asserted by the racing case above.
         Assert.Equal(2, store.Saved.Count);
     }
 
     [Fact]
     public async Task Two_captures_racing_for_one_delivery_leave_one_proof_and_one_409()
     {
-        // The row of the matrix that neither guard can be held to on its own. The sequential case
-        // above is refused by the reading scope's check; here both requests are in flight before
-        // either has committed, so both pass it and the loser meets either the in-transaction
-        // re-check or the unique index behind it. Both must speak the same sentence, which is why
-        // PostgresConstraintTranslator maps ix_proof_of_deliveries_delivery_id onto the capability's
-        // own code - otherwise which refusal a driver is shown depends on a millisecond.
-        //
-        // The shape is ReviewTests' concurrency case: fire both, sort the answers, assert the pair
-        // rather than which one won. Which request wins is the database's business.
+        // Both requests pass the early check; the loser hits the in-transaction re-check or the unique index,
+        // which must map to the same code.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -368,9 +302,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
             Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], statuses);
 
-            // The loser hears the already-captured refusal, whichever guard produced it - and
-            // AssertFailureAsync is also where "no internals on the wire" is checked, so a message
-            // carrying the index name or a SQLSTATE would fail here.
             var loser = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
 
             await FleetApi.AssertFailureAsync(
@@ -395,9 +326,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             .Include(proof => proof.Assets)
             .SingleAsync(proof => proof.DeliveryId == deliveryId, cancellationToken);
 
-        // Exactly the winner's objects and no others, which is the half the status codes cannot
-        // prove: under the old ordering the loser's signature and photograph were in the bucket
-        // before it was refused, referenced by nothing and removable by nothing.
         Assert.Equal(
             stored.Assets.Select(asset => asset.StorageKey).Order(StringComparer.Ordinal),
             store.Saved.Select(saved => saved.Key).Order(StringComparer.Ordinal));
@@ -405,16 +333,9 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
         Assert.Equal(2, store.Saved.Count);
     }
 
-    // =====================================================================================
-    // What is refused, and what the store saw
-    // =====================================================================================
-
     [Fact]
     public async Task A_client_may_not_capture_and_nothing_reaches_the_store()
     {
-        // The guard-then-store ordering claim, stated as an absence. Store first and guard second
-        // would be one method shorter and would let any signed-in caller push bytes into the bucket
-        // before being refused - and the refusal would look identical from the outside.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -476,17 +397,12 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
         Assert.Empty(store.Saved);
 
-        // And the assigned driver is allowed, so the refusal above is about who asked rather than
-        // about the request being malformed.
         await ProofApi.CaptureOkAsync(client, mine.Token, deliveryId, cancellationToken);
     }
 
     [Fact]
     public async Task An_asset_of_a_type_a_proof_may_not_carry_is_refused_before_the_store()
     {
-        // Upload validation, and "before" is the load-bearing half: the store is written before the
-        // transaction opens, so an upload refused afterwards would be an object in the bucket that
-        // no row will ever name.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -510,10 +426,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
                 ErrorCode.COMMON_VALIDATION_FAILED,
                 cancellationToken);
 
-            // The per-field explanation, which is where the contract puts it: a driver is told the
-            // file was the wrong sort rather than that something about the request was. Asserted as
-            // the localized sentence, because that is what the envelope carries - the key is
-            // resolved through the same catalogue error.code is.
             await AssertFieldMessageAsync(
                 factory,
                 refused,
@@ -536,9 +448,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
         var (driverToken, deliveryId) = await AssignedAsync(factory, client, cancellationToken);
 
-        // One byte over the per-asset cap and comfortably under the request cap, so the refusal
-        // comes from the validator with a contract code rather than from the framework with a 413
-        // no localized catalogue has a message for.
+        // Over the per-asset cap but under the request cap, so the validator refuses it rather than a 413.
         var oversized = new byte[DriveTrack.Application.Deliveries.Proof.ProofAssetRules.MaximumAssetBytes + 1];
 
         using (var refused = await ProofApi.CaptureAsync(
@@ -568,8 +478,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_capture_missing_its_signature_or_its_photograph_is_refused()
     {
-        // "A signature and at least one photograph" reads as one sentence and is two refusals,
-        // because the two are different things to fix for whoever is standing at a door.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -614,11 +522,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
         double? latitude,
         double? longitude)
     {
-        // A capture records where the hand-over happened, and 0 is a real point rather than an
-        // absent one - so a form value that is missing must reach the validator as null and not as
-        // zero. Asserted over HTTP because the decision lives in ProofCaptureForm.Coordinate, which
-        // only the REST adapter runs: a capture that answered 200 here would have committed a proof
-        // placed in the Atlantic or the Gulf of Guinea, which is worse than no proof at all.
+        // 0 is a real coordinate, so a missing form value must reach the validator as null.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -649,11 +553,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_store_that_will_not_write_takes_the_proof_back_so_it_can_be_captured_again()
     {
-        // The port's contract is that a failed save throws, so the capture is still a 500 - a 200
-        // whose assets do not resolve would be the system asserting evidence it does not hold. The
-        // proof row was already committed, and it is removed again: kept, the immutability rule
-        // would refuse every recapture and the proof-required gate would accept evidence that is
-        // not there.
+        // A failed save is a 500 and the committed proof row is removed, or every recapture would be refused.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore
         {
@@ -694,7 +594,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             Assert.False(await context.Set<ProofAsset>().AsNoTracking().AnyAsync(cancellationToken));
         }
 
-        // Once the store is back, the driver captures again and it is the one proof the delivery has.
         store.Failure = null;
 
         await ProofApi.CaptureOkAsync(client, driver.Token, deliveryId, cancellationToken);
@@ -708,11 +607,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_store_that_cannot_even_mint_a_key_leaves_no_proof_behind()
     {
-        // The other side of the row above, and the reason the two refusals are separate knobs. A
-        // deployment with no ObjectStore endpoint refuses at NewKey, which the capture calls before
-        // it opens the transaction that would commit anything - so here the old guarantee still
-        // holds in full: no row, no object, nothing to find. The inversion above is the price of a
-        // write that fails after the commit, not of every store failure.
+        // With no endpoint configured the store fails at NewKey, before the transaction: no row, no object.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore
         {
@@ -752,10 +647,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             .AnyAsync(proof => proof.DeliveryId == deliveryId, cancellationToken));
     }
 
-    // =====================================================================================
-    // The precondition on Delivered
-    // =====================================================================================
-
     [Theory]
     [InlineData(UserRole.Admin)]
     [InlineData(UserRole.Dispatcher)]
@@ -763,10 +654,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     public async Task Delivered_without_a_proof_or_a_note_is_refused_for_every_caller_alike(
         UserRole role)
     {
-        // The proof-required gate at one site, and the reason it is one site: an administrator, a
-        // dispatcher and the assigned driver reach ChangeStatusAsync through the same method, so a
-        // role branch in the condition would be a second, unwritten lifecycle. Asserted for all
-        // three because that is the only thing that can notice one appearing.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -794,8 +681,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             _ => await FleetApi.TokenAsync(factory, client, UserRole.Admin, cancellationToken),
         };
 
-        // Blank rather than absent as well: a note of one space explains nothing, and it is what an
-        // empty form field sends.
         foreach (var note in new string?[] { null, "   " })
         {
             using var refused = await DeliveryApi.ChangeStatusAsync(
@@ -808,8 +693,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
                 cancellationToken);
         }
 
-        // Refused, and refused before anything was written: the entry is staged ahead of the commit,
-        // so a precondition raised after the move would leave a history saying the parcel arrived.
         Assert.Equal(
             nameof(DeliveryStatus.InTransit),
             await DeliveryApi.StatusAsync(client, dispatcher, deliveryId, cancellationToken));
@@ -822,8 +705,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Delivered_with_a_note_and_no_proof_succeeds_and_the_note_lands_on_the_entry()
     {
-        // The second arm of the proof-required gate, which is what dispatch has when there is
-        // nothing to photograph.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -857,7 +738,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Delivered_with_a_proof_and_no_note_succeeds()
     {
-        // The first arm, and the one the capability was built for: the evidence is the explanation.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -883,17 +763,9 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
     }
 
-    // =====================================================================================
-    // Who is told what
-    // =====================================================================================
-
     [Fact]
     public async Task A_client_reads_the_proof_without_learning_who_captured_it()
     {
-        // The disclosure rule reaching the evidence. A client learning the assigned driver's name
-        // through a proof would be the disclosure the delivery itself already closes, arriving by
-        // another door - so the claim is not merely that the field is null, but that the driver's
-        // name appears nowhere in the response at all.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -922,19 +794,13 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
             Assert.Equal(JsonValueKind.Null, view.GetProperty("capturedByName").ValueKind);
 
-            // DeliveryApi.DriverAsync takes the driver on as Тарас Шевченко; neither half of that
-            // name may be anywhere in what a client is handed.
             Assert.DoesNotContain("Шевченко", body, StringComparison.Ordinal);
             Assert.DoesNotContain("Тарас", body, StringComparison.Ordinal);
 
-            // And the rest of the proof is present, because "discloses nothing" must not be
-            // achieved by answering nothing.
             Assert.Equal("Олена Петренко", view.GetProperty("recipientName").GetString());
             Assert.Equal(2, view.GetProperty("assets").GetArrayLength());
         }
 
-        // The same proof, read by dispatch: the name is there. Asserting only the withholding would
-        // pass for a capability that never resolved a name at all.
         var seen = await ProofAsync(client, dispatcher, deliveryId, cancellationToken);
 
         Assert.Equal("Тарас Шевченко", seen.GetProperty("capturedByName").GetString());
@@ -943,12 +809,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task The_assigned_driver_reads_the_proof_and_is_told_no_capturer()
     {
-        // The fourth of the proof's audiences, and the only one nothing else here reads the proof
-        // as. Two claims, and the second is the one worth the test: a driver's scope admits the
-        // row, so the read succeeds - and the disclosure rule still withholds the capturer, even
-        // though the driver is the capturer. The disclosure rule is about the caller's role and not
-        // about whether they would be learning anything new, which is what keeps it a rule rather
-        // than a judgement.
+        // Withheld by role, even though the driver is the capturer.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -979,8 +840,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             Assert.Equal(2, view.GetProperty("assets").GetArrayLength());
         }
 
-        // And another driver's scope does not admit it, so the read above is this driver's
-        // assignment doing the work rather than the role.
         using var refused = await ProofApi.ReadAsync(client, other.Token, deliveryId, cancellationToken);
 
         await FleetApi.AssertFailureAsync(
@@ -993,8 +852,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task Another_clients_proof_is_not_found_rather_than_refused()
     {
-        // The scope narrows in the query, so "not yours" and "no such delivery" are one answer - a
-        // 403 here would confirm that somebody else's delivery exists.
         var cancellationToken = TestContext.Current.CancellationToken;
         var store = new FakeAssetStore();
 
@@ -1028,8 +885,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
     [Fact]
     public async Task A_delivery_with_no_proof_yet_answers_the_same_not_found()
     {
-        // One answer for "nothing captured" and for "not yours", which is what stops the read path
-        // being a way to enumerate deliveries.
         var cancellationToken = TestContext.Current.CancellationToken;
 
         await using var factory = await FleetApi.CreateAsync(
@@ -1050,17 +905,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
             cancellationToken);
     }
 
-    /// <summary>
-    /// Asserts that some field of a refused request carries the message <paramref name="code"/>
-    /// resolves to, and that it is not the generic one.
-    /// <para>
-    /// The envelope carries the localized sentence rather than the key — the adapter resolves a
-    /// field's message through the same catalogue <c>error.code</c> is resolved through — so
-    /// the claim is made in the same terms. The second half matters more than the first: a rule that
-    /// forgot its own message key would still produce a 422 with a field name on it, and only the
-    /// sentence shows which rule refused.
-    /// </para>
-    /// </summary>
     private static async Task AssertFieldMessageAsync(
         ApiFactory factory,
         HttpResponseMessage response,
@@ -1074,9 +918,7 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
 
         var envelope = await FleetApi.ReadAsync(response, cancellationToken);
 
-        // Read as values rather than as the JSON text: the encoder escapes every Cyrillic character
-        // to a \u sequence, so a substring assertion against the document would be comparing a
-        // Ukrainian sentence with its escaped spelling and could only ever fail.
+        // Read as values: the encoder escapes Cyrillic to \u sequences in the raw JSON.
         var messages = envelope.GetProperty("error")
             .GetProperty("fields")
             .EnumerateObject()
@@ -1089,7 +931,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
         Assert.DoesNotContain(localizer[nameof(ErrorCode.COMMON_VALIDATION_FAILED)].Value, messages);
     }
 
-    /// <summary>A dispatcher, a driver with a delivery of their own, and that driver's token.</summary>
     private static async Task<(string Token, int DeliveryId)> AssignedAsync(
         ApiFactory factory,
         HttpClient client,
@@ -1107,7 +948,6 @@ public class ProofOfDeliveryTests(PostgresFixture postgres)
         return (driver.Token, deliveryId);
     }
 
-    /// <summary>The proof of a delivery that must have one, as the caller reads it.</summary>
     private static async Task<JsonElement> ProofAsync(
         HttpClient client,
         string token,

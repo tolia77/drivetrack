@@ -5,15 +5,8 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// What the schema actually looks like once the migration has run: the storage rules for owned
-/// locations, UTC timestamps, enum names and typed identities, read back out of
-/// <c>information_schema</c> and out of the raw column values rather than out of the model that
-/// produced them.
-/// </summary>
 public class PersistenceMappingTests(PostgresFixture postgres)
 {
-    /// <summary>Every table the domain model is supposed to produce, in plural snake_case.</summary>
     private static readonly string[] ExpectedTables =
     [
         "asp_net_roles",
@@ -32,7 +25,6 @@ public class PersistenceMappingTests(PostgresFixture postgres)
         "vehicles",
     ];
 
-    /// <summary>Tables the model must <em>not</em> produce.</summary>
     private static readonly string[] ForbiddenTables =
     [
         "locations", "location", "admins", "dispatchers", "administrators",
@@ -100,8 +92,6 @@ public class PersistenceMappingTests(PostgresFixture postgres)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
-        // UTC storage, and the defect it fixes: the original mixed naive and aware timestamps, so
-        // the same column meant different things depending on which code path wrote it.
         var naive = await ReadStringsAsync(
             database,
             """
@@ -175,14 +165,11 @@ public class PersistenceMappingTests(PostgresFixture postgres)
             deliveryId = delivery.Id;
         }
 
-        // The name, not the ordinal - so reordering DeliveryStatus cannot silently
-        // reinterpret every existing row.
         Assert.Equal(
             "InTransit",
             await database.ScalarAsync(
                 $"SELECT status FROM deliveries WHERE id = {deliveryId}", cancellationToken));
 
-        // And the column is text, not a native PostgreSQL enum type.
         Assert.Equal(
             "character varying",
             await ColumnTypeAsync(database, "deliveries", "status", cancellationToken));
@@ -191,10 +178,7 @@ public class PersistenceMappingTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_other_enum_column_is_stored_as_its_member_name_too()
     {
-        // The enum-name rule is about every persisted enum, not about deliveries.status. Asserting
-        // it on one column would let the other five revert to ordinals unnoticed - EF round-trips
-        // identically either way, and HasPendingModelChanges() goes quiet as soon as the
-        // accompanying migration is regenerated.
+        // Checked on every enum column: EF round-trips identically with ordinals, so nothing else would notice.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -290,9 +274,7 @@ public class PersistenceMappingTests(PostgresFixture postgres)
 
         await using var context = await database.CreateContextAsync(cancellationToken);
 
-        // The UTC storage rule is not advice: Npgsql refuses a non-zero offset against
-        // timestamptz outright, which is what makes "convert only at the edge" enforceable
-        // rather than a convention people remember to follow.
+        // Npgsql refuses a non-zero offset against timestamptz.
         var delivery = Seed.NewDelivery();
         delivery.CreatedAt = new DateTimeOffset(2026, 9, 7, 15, 0, 0, TimeSpan.FromHours(3));
 

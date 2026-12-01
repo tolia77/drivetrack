@@ -8,16 +8,6 @@ using DriveTrack.Web.Authentication;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The cookie's revalidation, against the real <c>Program.cs</c> pipeline and the cookie the
-/// sign-in form actually issues.
-/// <para>
-/// The check runs at most once per <see cref="SessionValidation.Interval"/>, so each test moves the
-/// host's clock past it rather than waiting. The clock is the one the host issues and validates
-/// everything with, so the cookie's own lifetime and the bearer tokens the administrator acts with
-/// are unaffected by a few minutes' move.
-/// </para>
-/// </summary>
 public class SessionRevocationTests(PostgresFixture postgres)
 {
     private static readonly TimeSpan PastTheInterval = SessionValidation.Interval + TimeSpan.FromMinutes(1);
@@ -78,8 +68,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
 
         AssertSignedOut(await ProfileAsync(factory, before, cancellationToken));
 
-        // The account itself is fine: the new password signs in, and that cookie is accepted even
-        // once it has been revalidated.
         var after = await ProofApi.CookieAsync(factory, dispatcher.Email, "New-Passw0rd", cancellationToken);
 
         clock.Now += PastTheInterval;
@@ -90,7 +78,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_untouched_cookie_keeps_working_and_is_renewed_when_it_is_revalidated()
     {
-        // Without this, a check that refused everything would pass both tests above.
         var cancellationToken = TestContext.Current.CancellationToken;
         var clock = new FixedTimeProvider(DateTimeOffset.UtcNow);
         await using var factory = await CreateHostAsync(clock, cancellationToken);
@@ -107,8 +94,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, revalidated.Status);
 
-        // Renewed, so the record of this check travels with the cookie and the next requests in
-        // the interval are not checked again.
         Assert.NotNull(revalidated.SessionCookie);
         Assert.False(revalidated.SessionCookie.StartsWith("drivetrack.session=;", StringComparison.Ordinal));
     }
@@ -116,8 +101,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
     [Fact]
     public async Task Renaming_and_readdressing_an_account_does_not_end_its_session()
     {
-        // Only a password change rolls the stamp. A name or an address is assigned directly on the
-        // row, so editing either - the account's own or an administrator's edit - signs nobody out.
         var cancellationToken = TestContext.Current.CancellationToken;
         var clock = new FixedTimeProvider(DateTimeOffset.UtcNow);
         await using var factory = await CreateHostAsync(clock, cancellationToken);
@@ -167,10 +150,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
     private static string DispatcherRoute(int userId) =>
         "/api/dispatchers/" + userId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>
-    /// A refused cookie leaves the request anonymous - so a protected page redirects to sign-in -
-    /// and is cleared, so the browser stops presenting it.
-    /// </summary>
     private static void AssertSignedOut(PageResult result)
     {
         Assert.Equal(HttpStatusCode.Redirect, result.Status);
@@ -179,7 +158,6 @@ public class SessionRevocationTests(PostgresFixture postgres)
         Assert.StartsWith("drivetrack.session=;", result.SessionCookie, StringComparison.Ordinal);
     }
 
-    /// <summary>Requests a protected page with only the given cookie and reports what came back.</summary>
     private static async Task<PageResult> ProfileAsync(
         ApiFactory factory,
         string cookie,

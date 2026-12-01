@@ -16,23 +16,11 @@ using DriveTrack.Web.Components.Shared.Display;
 
 namespace DriveTrack.Integration.Tests.Deliveries;
 
-/// <summary>
-/// The delivery lists paged, filtered and sorted by the database, over every row the caller may
-/// see - the server-side paging I/O matrix, asserted against PostgreSQL rather than
-/// against a page already fetched.
-/// <para>
-/// Rows are seeded through the context, because what is under test is the WHERE, the ORDER BY and
-/// the COUNT, not the create endpoint's throughput. Every read goes through the REST route, so the
-/// envelope a screen or a REST caller receives is the one asserted.
-/// </para>
-/// </summary>
 public class DeliveryListTests(PostgresFixture postgres)
 {
     [Fact]
     public async Task The_first_page_carries_ten_rows_and_the_total_of_all_eighty_six()
     {
-        // The matrix's first row, and the promise behind it: paging to the end shows the
-        // last rows in the chosen order, and the range reads "N–M of T".
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -47,16 +35,13 @@ public class DeliveryListTests(PostgresFixture postgres)
         Assert.Equal(0, first.GetProperty("offset").GetInt32());
         Assert.Equal(10, first.GetProperty("limit").GetInt32());
 
-        // Newest first with no column named: the ten highest ids.
         Assert.Equal(ids.OrderDescending().Take(10), Ids(first));
 
-        // The last page holds the remaining six - the oldest rows, which are reachable now.
         var last = await PageAsync(client, dispatcher, "?limit=10&offset=80", cancellationToken);
 
         Assert.Equal(86, last.GetProperty("total").GetInt32());
         Assert.Equal(ids.Order().Take(6).OrderDescending(), Ids(last));
 
-        // And the pages tile the list: nothing repeated, nothing skipped.
         var seen = new List<int>();
 
         for (var offset = 0; offset < 86; offset += 10)
@@ -70,8 +55,6 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task A_page_past_the_end_is_empty_but_keeps_the_true_total()
     {
-        // What a screen whose last row was just deleted reads back: no rows, and a total that lets it
-        // step back to the last page that still exists.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -89,8 +72,7 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task A_driver_filter_matches_across_every_row_whatever_case_it_is_typed_in()
     {
-        // The matrix's third row. The matching rows are the oldest ones - past the first page of a
-        // hundred - which is exactly where the old browser-side filter could not reach.
+        // The matches are the oldest rows, past the first page of a hundred.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -134,8 +116,7 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task A_text_filter_takes_the_wildcards_it_is_given_literally()
     {
-        // ILIKE's own wildcards, escaped: a dispatcher typing "50%" means fifty percent, and an
-        // underscore is an underscore rather than "any one character".
+        // ILIKE wildcards are escaped: "50%" means fifty percent and "_" is a literal underscore.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -170,8 +151,6 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task The_location_filters_read_the_address_or_the_coordinates_the_cell_shows()
     {
-        // A place with no resolved address is shown, and therefore searched, by its
-        // coordinates.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -197,7 +176,6 @@ public class DeliveryListTests(PostgresFixture postgres)
         Assert.Equal(1, byAddress.GetProperty("total").GetInt32());
         Assert.Equal(3, byCoordinates.GetProperty("total").GetInt32());
 
-        // Typing exactly what the cell shows finds the row; the stored precision is not on screen.
         Assert.Equal(
             "50.45013; 30.52345",
             Web.Components.Shared.Display.LocationText.Describe(new LocationView(new MapLocation(50.450126, 30.523449), null)));
@@ -266,9 +244,8 @@ public class DeliveryListTests(PostgresFixture postgres)
     [InlineData("?createdFrom=0001-01-01&createdTo=9999-12-31")]
     public async Task A_creation_day_at_the_edge_of_the_calendar_bounds_nothing_rather_than_failing(string query)
     {
-        // The day after 9999-12-31 does not exist, and local midnight on 0001-01-01 under a zone
-        // ahead of UTC is before the first instant a DateTimeOffset can hold. Either is a bound
-        // that bounds nothing - every delivery is inside it - never a 500.
+        // Unrepresentable bounds (the day after 9999-12-31, local midnight on 0001-01-01 ahead of UTC) bound
+        // nothing; never a 500.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -285,8 +262,7 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task The_status_column_sorts_by_the_lifecycle_and_reverses_on_the_second_press()
     {
-        // The matrix's fourth row: sorted by status then id, and descending reverses both - so the
-        // tie-break follows the direction and pages never repeat a row.
+        // Descending reverses the id tie-break too, so pages never repeat a row.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -363,9 +339,7 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_column_of_the_dispatch_board_reorders_the_rows_both_ways()
     {
-        // A sort arm that went missing falls through to the default order without a sound, so every
-        // member of the enum is walked over four rows whose order differs column by column - and
-        // from the default, newest first, in both directions.
+        // A missing sort arm silently falls back to the default order, so every column is walked both ways.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -396,8 +370,7 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_column_the_own_list_offers_reorders_the_rows_both_ways()
     {
-        // The same walk over one client's own rows. The two name columns are refused on this
-        // list - asserted by The_own_list_refuses_a_column_it_does_not_have - and skipped here.
+        // The two name columns are refused on this list, so they are skipped.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -461,8 +434,6 @@ public class DeliveryListTests(PostgresFixture postgres)
     [Fact]
     public async Task A_client_sees_a_total_of_their_own_rows_and_never_another_client_s()
     {
-        // The matrix's scope row: 25 of 300, and the caller's narrowing comes before every filter,
-        // every sort and the count itself.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -497,8 +468,6 @@ public class DeliveryListTests(PostgresFixture postgres)
     [InlineData("?sort=bogus")]
     public async Task The_own_list_refuses_a_column_it_does_not_have(string query)
     {
-        // The own-deliveries list carries no counterparty, and ordering by one is a way of
-        // reading it - so the two name columns are refused like any column the list lacks.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -522,7 +491,6 @@ public class DeliveryListTests(PostgresFixture postgres)
     [InlineData("/api/clients?sort=bogus")]
     public async Task An_unknown_sort_is_a_422_naming_the_sort_and_no_rows(string path)
     {
-        // The matrix's bad-input row, on every list dispatch can read.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -569,10 +537,6 @@ public class DeliveryListTests(PostgresFixture postgres)
             "The refusal does not name the sort: " + envelope);
     }
 
-    /// <summary>
-    /// Four deliveries whose order differs on every column, in insertion (id) order. With an owner,
-    /// every row is that client's and none has a driver or a client name to differ by.
-    /// </summary>
     private static async Task<int[]> SeedWalkAsync(
         ApiFactory factory,
         ClientId? owner,
@@ -635,11 +599,7 @@ public class DeliveryListTests(PostgresFixture postgres)
         return ids;
     }
 
-    /// <summary>
-    /// Walks every column of <typeparamref name="TColumn"/> but the skipped ones, in both
-    /// directions, and asserts each one orders the rows as expected - and differently from the
-    /// list's own default order in that direction, which is where a missing sort arm would land.
-    /// </summary>
+    // Each column must also differ from the default order, which is where a missing sort arm lands.
     internal static async Task AssertEveryColumnReordersAsync<TColumn>(
         IReadOnlyDictionary<TColumn, (int[] Ascending, int[] Descending)> expected,
         IReadOnlyCollection<TColumn> skipped,
@@ -666,7 +626,6 @@ public class DeliveryListTests(PostgresFixture postgres)
         }
     }
 
-    /// <summary>The ids of one page of a list route, in the order it answered them.</summary>
     internal static async Task<int[]> ReadIdsAsync(
         HttpClient client,
         string token,
@@ -686,7 +645,6 @@ public class DeliveryListTests(PostgresFixture postgres)
         ];
     }
 
-    /// <summary>A client whose account carries the first name given.</summary>
     private static async Task<ClientId> ClientNamedAsync(
         AppDbContext context,
         string firstName,
@@ -704,7 +662,6 @@ public class DeliveryListTests(PostgresFixture postgres)
         return seeded.Id;
     }
 
-    /// <summary>Seeds unassigned deliveries and answers their ids.</summary>
     private static async Task<int[]> SeedAsync(ApiFactory factory, int count, CancellationToken cancellationToken)
     {
         await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
@@ -717,7 +674,6 @@ public class DeliveryListTests(PostgresFixture postgres)
         return [.. deliveries.Select(delivery => delivery.Id)];
     }
 
-    /// <summary>A driver whose account carries the name given.</summary>
     private static async Task<DriverId> DriverNamedAsync(
         AppDbContext context,
         string firstName,

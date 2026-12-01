@@ -6,16 +6,6 @@ using DriveTrack.Web.Components.Shared.DesignSystem;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// One map component for picking a point and for showing one.
-/// <para>
-/// Leaflet builds its own DOM after Blazor has finished, so what a render can prove is the
-/// container contract — a stable id for the library to attach to and a localized label for anyone
-/// who cannot see tiles. What only a browser could prove — a click moving the marker — is asserted
-/// against the module's own source instead, and the coordinate guard is asserted where it lives, as
-/// a pure construction.
-/// </para>
-/// </summary>
 public class MapTests
 {
     [Fact]
@@ -55,9 +45,6 @@ public class MapTests
     [Fact]
     public void The_coordinates_the_component_is_handed_reach_the_module_unchanged()
     {
-        // The map's contract with JavaScript, read where it is written: the create call takes the
-        // container, the callback target, the two coordinates, the zoom and the picker flag - in
-        // that order - and the module's export has to agree.
         var component = SharedMarkup.ReadShared("DtMap.razor");
         var module = SharedMarkup.ReadShared("DtMap.razor.js");
 
@@ -71,8 +58,6 @@ public class MapTests
             module,
             StringComparison.Ordinal);
 
-        // A map opened on a value that already exists is centred on it, both at creation and
-        // when the value later changes.
         Assert.Contains(@"""setView"", _handle, value.Latitude, value.Longitude", component, StringComparison.Ordinal);
         Assert.Contains("export function setView(handle, latitude, longitude)", module, StringComparison.Ordinal);
     }
@@ -108,8 +93,6 @@ public class MapTests
     [InlineData(50.4501, 30.5234)]
     public void A_coordinate_on_the_boundary_is_a_place(double latitude, double longitude)
     {
-        // The exclusive-vs-inclusive mistake is the one a range guard actually makes, and it turns
-        // the poles and the antimeridian into errors.
         var location = new MapLocation(latitude, longitude);
 
         Assert.Equal(latitude, location.Latitude);
@@ -121,9 +104,6 @@ public class MapTests
     {
         var module = SharedMarkup.ReadShared("DtMap.razor.js");
 
-        // Exactly one registration, and it is inside the picker branch. With the flag false no
-        // handler exists at all, so a display-only map cannot move its marker or call into .NET
-        // however hard it is clicked.
         Assert.Equal(1, SharedMarkup.Occurrences(module, @"map.on(""click"""));
 
         var guard = module.IndexOf("if (picker)", StringComparison.Ordinal);
@@ -132,9 +112,7 @@ public class MapTests
         Assert.True(guard >= 0, "The module does not branch on the picker flag.");
         Assert.True(registration > guard, "The click handler is registered outside the picker branch.");
 
-        // And the registration has to still be INSIDE the branch: one that merely follows the guard
-        // in the file would satisfy the comparison above while running unconditionally. More braces
-        // opened than closed between the two is what "still inside" means.
+        // More braces opened than closed between guard and registration means it is still inside the branch.
         var branch = module[guard..registration];
 
         Assert.True(

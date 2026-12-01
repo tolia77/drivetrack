@@ -1,34 +1,13 @@
 namespace DriveTrack.Integration.Tests.Support;
 
-/// <summary>
-/// The checked-in compose file, read as data.
-/// <para>
-/// A harness that stood a Garage node up from constants of its own would assert that
-/// <em>something</em> works, not that the stack works: the image could move, the provisioning
-/// script could stop creating the bucket, and the suite would stay green because it never read
-/// either. So the image names, the provisioning script, the node configuration and the
-/// bucket/key/zone/capacity values all come from the compose file, <c>garage.toml</c> and
-/// <c>.env.example</c>, and drift in any of them changes what the tests run.
-/// </para>
-/// <para>
-/// There is one stack — <see cref="Dev"/>, the file <c>docker compose -f compose.dev.yaml up</c>
-/// brings up — and the whole suite reads it.
-/// </para>
-/// <para>
-/// Every accessor throws rather than answering an empty string. A missing service, a missing image
-/// line or a renamed <c>.env.example</c> key is a change somebody made to the stack, and the
-/// useful failure names the file and the thing that was not in it.
-/// </para>
-/// </summary>
 internal sealed class ComposeStack
 {
     private const string GarageConfigFile = "garage.toml";
     private const string EnvExampleFile = ".env.example";
 
-    /// <summary>Indent of a service key in compose: <c>services:</c> is 0, a service name is 2.</summary>
+    // YAML indents: services: is 0, a service name 2, its settings 4.
     private const int ServiceIndent = 2;
 
-    /// <summary>Indent of a service's own settings — <c>image:</c>, <c>command:</c>, <c>entrypoint:</c>.</summary>
     private const int SettingIndent = 4;
 
     private static readonly string[] EnvExampleLines = ReadLines(EnvExampleFile);
@@ -44,44 +23,19 @@ internal sealed class ComposeStack
         ObjectsInitScript = ReadObjectsInitScript();
     }
 
-    /// <summary>The stack this repository ships, and the only one the suite reads.</summary>
     public static ComposeStack Dev { get; } = new("compose.dev.yaml");
 
-    /// <summary>The file this instance reads, for naming in a failure message.</summary>
     public string FileName => composeFile;
 
-    /// <summary>
-    /// The provisioning script <c>objects-init</c> runs, dedented out of its block scalar and with
-    /// compose's <c>$$</c> interpolation escape turned back into a shell <c>$</c>.
-    /// </summary>
     public string ObjectsInitScript { get; }
 
-    /// <summary><c>garage.toml</c> verbatim, for mapping into the node where compose mounts it.</summary>
     public static byte[] GarageConfigBytes { get; } = ReadGarageConfig();
 
-    /// <summary>
-    /// The path a compose service mounts <c>garage.toml</c> at.
-    /// <para>
-    /// Compose's path rather than one of ours: the node takes its region, its ports and its
-    /// replication factor from whatever lands there, so a mount deleted or retargeted in the
-    /// compose file has to move the file here too. Restated as a literal, it would let a
-    /// <c>docker compose up</c> that starts a node with no configuration at all stay green.
-    /// </para>
-    /// </summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">The service mounts no <c>garage.toml</c>.</exception>
     public string GarageConfigMountTarget(string service) =>
         MountTargetOf(service, "./" + GarageConfigFile);
 
-    /// <summary>The path a compose service mounts a named volume at.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <param name="volume">The volume's name, as the mount's source side spells it.</param>
-    /// <exception cref="InvalidOperationException">The service mounts no such volume.</exception>
     public string VolumeTargetOf(string service, string volume) => MountTargetOf(service, volume);
 
-    /// <summary>The image a compose service runs.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or it declares no image.</exception>
     public string ImageOf(string service)
     {
         foreach (var line in ServiceBlock(service))
@@ -110,46 +64,14 @@ internal sealed class ComposeStack
             $"Service '{service}' in '{composeFile}' declares no image.");
     }
 
-    /// <summary>The argument vector a compose service's <c>command:</c> declares, in flow form.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or no flow-form command.</exception>
     public string[] CommandOf(string service) => FlowSequence(service, "command");
 
-    /// <summary>The argument vector a compose service's <c>entrypoint:</c> declares.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or no flow-form entrypoint.</exception>
     public string[] EntrypointOf(string service) => FlowSequence(service, "entrypoint");
 
-    /// <summary>
-    /// The environment variable names a compose service declares, in the order it declares them.
-    /// <para>
-    /// The <em>names</em> rather than the values: compose reads the values from an <c>.env</c> the
-    /// repository deliberately does not carry, so the values come from <c>.env.example</c>. What
-    /// this pins is the list — a key deleted or renamed in compose is a key the container here stops
-    /// being given, which is what turns a broken <c>docker compose up</c> into a red test.
-    /// </para>
-    /// </summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or it declares no environment.</exception>
     public IReadOnlyList<string> EnvironmentKeysOf(string service) =>
         EnvironmentOf(service).Select(entry => entry.Key).ToArray();
 
-    /// <summary>
-    /// The interpolation a compose service declares for one environment key — the right-hand side
-    /// verbatim, <c>${Jwt__Issuer:-DriveTrack}</c> and all.
-    /// <para>
-    /// The <em>value</em> rather than only the name, because for a key with a working default the
-    /// difference between <c>${X}</c> and <c>${X:-default}</c> is the difference between a container
-    /// that starts and one that does not: compose forwards a bare reference to an unset variable as
-    /// the empty string, and the app refuses a blank setting. A test that read only the names could
-    /// not tell those two lines apart.
-    /// </para>
-    /// </summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <param name="key">The environment variable name, in its double-underscore spelling.</param>
-    /// <exception cref="InvalidOperationException">
-    /// No such service, it declares no environment, or that block names no such key.
-    /// </exception>
+    // The raw value matters: ${X} with X unset forwards "", while ${X:-default} does not.
     public string EnvironmentValueOf(string service, string key)
     {
         foreach (var entry in EnvironmentOf(service))
@@ -165,9 +87,6 @@ internal sealed class ComposeStack
                 + "block, so a container brought up from this file is never given it.");
     }
 
-    /// <summary>The services one service's <c>depends_on:</c> names, with the condition each waits on.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or it declares no dependencies.</exception>
     public IReadOnlyDictionary<string, string> DependenciesOf(string service)
     {
         var dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -194,9 +113,6 @@ internal sealed class ComposeStack
                 $"Service '{service}' in '{composeFile}' declares no 'depends_on:'.");
     }
 
-    /// <summary>The <c>ports:</c> mappings a service publishes, quotes removed.</summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <exception cref="InvalidOperationException">No such service, or it publishes no port.</exception>
     public IReadOnlyList<string> PortsOf(string service)
     {
         var ports = SettingBlock(service, "ports")
@@ -211,7 +127,6 @@ internal sealed class ComposeStack
                 $"Service '{service}' in '{composeFile}' publishes no 'ports:'.");
     }
 
-    /// <summary>The non-blank, non-comment lines nested under one setting of one service.</summary>
     private IEnumerable<string> SettingBlock(string service, string setting)
     {
         var inside = false;
@@ -241,7 +156,6 @@ internal sealed class ComposeStack
         }
     }
 
-    /// <summary>The whole <c>environment:</c> block of one service, in declaration order.</summary>
     private IReadOnlyList<KeyValuePair<string, string>> EnvironmentOf(string service)
     {
         var entries = new List<KeyValuePair<string, string>>();
@@ -254,7 +168,6 @@ internal sealed class ComposeStack
                 continue;
             }
 
-            // A line back at the setting indent either opens the environment block or closes it.
             if (IndentOf(line) == SettingIndent)
             {
                 if (inside)
@@ -299,13 +212,6 @@ internal sealed class ComposeStack
         return entries;
     }
 
-    /// <summary>The value of a key in <c>.env.example</c>.</summary>
-    /// <param name="key">The environment variable name, in its double-underscore spelling.</param>
-    /// <exception cref="InvalidOperationException">
-    /// The file declares no such key, or declares it blank. Blank is refused for the reason an
-    /// absent key is: a container handed an empty secret fails somewhere further in, with a message
-    /// about the daemon rather than about the line nobody filled in.
-    /// </exception>
     public static string EnvExample(string key)
     {
         var prefix = key + "=";
@@ -330,11 +236,6 @@ internal sealed class ComposeStack
         throw new InvalidOperationException($"'{EnvExampleFile}' declares no '{key}'.");
     }
 
-    /// <summary>
-    /// Where a service mounts one of the repository's files, out of its <c>volumes:</c> block.
-    /// </summary>
-    /// <param name="service">The service name, as it appears under <c>services:</c>.</param>
-    /// <param name="hostFile">The source side, spelled as compose spells it — <c>./garage.toml</c>.</param>
     private string MountTargetOf(string service, string hostFile)
     {
         var inside = false;
@@ -346,7 +247,6 @@ internal sealed class ComposeStack
                 continue;
             }
 
-            // A line back at the setting indent either opens the volumes block or closes it.
             if (IndentOf(line) == SettingIndent)
             {
                 if (inside)
@@ -377,8 +277,7 @@ internal sealed class ComposeStack
                         + $"item: '{line}'.");
             }
 
-            // `- <source>:<target>[:<mode>]`, the short form this file writes every mount in. A
-            // named volume has no source path and simply does not match.
+            // Short form "- <source>:<target>[:<mode>]"; a named volume has no source path and does not match.
             var mount = entry[2..].Trim().Split(':');
 
             if (mount.Length >= 2 && string.Equals(mount[0], hostFile, StringComparison.Ordinal))
@@ -391,9 +290,6 @@ internal sealed class ComposeStack
             $"Service '{service}' in '{composeFile}' mounts no '{hostFile}'.");
     }
 
-    /// <summary>
-    /// A setting written as a single-line YAML flow sequence — <c>["/garage", "server"]</c>.
-    /// </summary>
     private string[] FlowSequence(string service, string setting)
     {
         foreach (var line in ServiceBlock(service))
@@ -437,10 +333,6 @@ internal sealed class ComposeStack
             $"Service '{service}' in '{composeFile}' declares no '{setting}:'.");
     }
 
-    /// <summary>
-    /// The lines of one service's block: everything under <c>  &lt;service&gt;:</c> up to the next
-    /// line at that indent or shallower.
-    /// </summary>
     private IEnumerable<string> ServiceBlock(string service)
     {
         var header = new string(' ', ServiceIndent) + service + ":";
@@ -456,8 +348,7 @@ internal sealed class ComposeStack
         {
             var line = composeLines[index];
 
-            // Blank lines belong to whichever block surrounds them; a non-blank line back at the
-            // service indent is the next service, and the block has ended.
+            // Blank lines belong to the surrounding block; a non-blank line at service indent ends it.
             if (line.Trim().Length != 0 && IndentOf(line) <= ServiceIndent)
             {
                 yield break;
@@ -467,14 +358,6 @@ internal sealed class ComposeStack
         }
     }
 
-    /// <summary>
-    /// Lifts the block scalar under <c>objects-init</c>'s <c>command:</c> out of the YAML.
-    /// <para>
-    /// The shape is <c>      - |</c> with the body indented deeper, so: find the marker, take every
-    /// following line that is blank or indented deeper than it, stop at the first shallower non-blank
-    /// line, strip the body's own indent, and undo compose's <c>$$</c> escape.
-    /// </para>
-    /// </summary>
     private string ReadObjectsInitScript()
     {
         const string Service = "objects-init";
@@ -544,8 +427,7 @@ internal sealed class ComposeStack
                 $"The '- |' block under '{Service}'s 'command:' in '{composeFile}' is empty.");
         }
 
-        // A block scalar's indentation is the indentation of its first non-empty line; every other
-        // line carries at least that much, and what is left after stripping it is the script.
+        // A block scalar's indent is its first non-empty line's indent.
         var scalarIndent = IndentOf(body[0]);
         var script = new System.Text.StringBuilder();
 
@@ -566,8 +448,7 @@ internal sealed class ComposeStack
             script.Append('\n');
         }
 
-        // `$$` is compose's escape for a literal `$`; the shell that runs this script is not
-        // compose, so it has to see what compose would have written.
+        // $$ is compose's escape for a literal $.
         return script.ToString().Replace("$$", "$", StringComparison.Ordinal);
     }
 
@@ -598,7 +479,7 @@ internal sealed class ComposeStack
     private static string PathTo(string fileName) =>
         Path.Combine(RepositoryLayout.SolutionRoot.FullName, fileName);
 
-    /// <summary>Leading spaces on a line. Blank lines are treated as infinitely deep.</summary>
+    // Blank lines count as infinitely deep.
     private static int IndentOf(string line)
     {
         var indent = 0;

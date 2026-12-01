@@ -23,16 +23,6 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace DriveTrack.Integration.Tests.Api;
 
-/// <summary>
-/// The other nine lists paged, searched and sorted by the database: the fleet, the driver roster,
-/// the shifts, the reviews, the notification log and the two account rosters.
-/// <para>
-/// One class rather than a case in each capability's suite, because the claim is one claim made
-/// nine times - the WHERE runs over every row, the COUNT counts what the WHERE left, the ORDER BY
-/// ends on the id - and the delivery lists, which carry the most filters, have a class of their own
-/// (<see cref="DeliveryListTests"/>). Seeded through the context and read through the REST route.
-/// </para>
-/// </summary>
 public class ListPagingTests(PostgresFixture postgres)
 {
     [Fact]
@@ -171,24 +161,20 @@ public class ListPagingTests(PostgresFixture postgres)
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        // A driver's narrowing comes first, so the total is theirs - never the roster's.
         var own = await PageAsync(client, driver.Token, "/api/shifts?limit=10&offset=20", cancellationToken);
 
         Assert.Equal(30, own.GetProperty("total").GetInt32());
         Assert.Equal(10, own.GetProperty("items").GetArrayLength());
 
-        // Dispatch searches every shift by the driver's name.
         Assert.Equal(30, await TotalAsync(client, dispatcher, "/api/shifts?search=" + Uri.EscapeDataString("КОВАЛЕНКО"), cancellationToken));
         Assert.Equal(60, await TotalAsync(client, dispatcher, "/api/shifts", cancellationToken));
 
-        // Oldest first when the start column is turned round: the earliest shift is reachable.
         var oldest = await PageAsync(client, driver.Token, "/api/shifts?sort=startedAt&limit=1", cancellationToken);
 
         Assert.Equal(
             Seed.Instant.AddDays(-29),
             oldest.GetProperty("items")[0].GetProperty("startedAt").GetDateTimeOffset());
 
-        // And the one still running is found on its own, whatever page of history is on screen.
         var open = await PageAsync(client, driver.Token, "/api/shifts?open=true", cancellationToken);
 
         Assert.Equal(0, open.GetProperty("total").GetInt32());
@@ -275,7 +261,6 @@ public class ListPagingTests(PostgresFixture postgres)
 
         Assert.Equal(1, lowest.GetProperty("items")[0].GetProperty("rating").GetInt32());
 
-        // The author's list carries no party, so it is not sorted by one.
         using var refused = await FleetApi.SendAsync(
             client, HttpMethod.Get, "/api/reviews/mine?sort=driver", author.Token, body: null, cancellationToken);
 
@@ -320,9 +305,7 @@ public class ListPagingTests(PostgresFixture postgres)
     [Fact]
     public async Task The_log_s_page_and_its_total_are_cut_by_the_database_rather_than_in_memory()
     {
-        // A repository that materialised the whole log and sliced it would answer every test
-        // above correctly. What tells the two apart is the SQL, so the SQL is what this reads - the
-        // page query carries the LIMIT and the OFFSET, and the total is a COUNT rather than a length.
+        // A repository slicing a materialized list would pass the tests above; only the SQL tells them apart.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -373,14 +356,8 @@ public class ListPagingTests(PostgresFixture postgres)
                 && statement.Contains("ORDER BY", StringComparison.Ordinal));
     }
 
-    // =====================================================================================
-    // Every sort column, walked
-    //
-    // A sort arm that goes missing falls through to the list's default order without a sound, so
-    // each list's enum is walked member by member over rows seeded so that every column orders them
-    // differently from the default - in both directions. The assertion is
-    // DeliveryListTests.AssertEveryColumnReordersAsync, which also checks the walk is complete.
-    // =====================================================================================
+    // A missing sort arm silently falls back to the default order, so every column is walked in both
+    // directions over rows each column orders differently. See DeliveryListTests.AssertEveryColumnReordersAsync.
 
     [Fact]
     public async Task Every_column_of_the_fleet_reorders_the_rows_both_ways()
@@ -543,8 +520,6 @@ public class ListPagingTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_column_of_the_moderation_list_reorders_the_rows_both_ways()
     {
-        // The author's own list offers Delivery, Rating and CreatedAt over the same arms and refuses
-        // the two party columns; that refusal is asserted above.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -570,8 +545,8 @@ public class ListPagingTests(PostgresFixture postgres)
                 deliveries.Add((delivery.Id, driver));
             }
 
-            // Review, its delivery, its author's first name, its rating and its age in hours. The
-            // four reviews point at deliveries C, A, D and B, whose drivers are В, Б, Г and А.
+            // Review, its delivery, its author's first name, its rating and its age in hours. The four reviews
+            // point at deliveries C, A, D and B, whose drivers are В, Б, Г and А.
             (int Delivery, string Author, int Rating, int Hours)[] rows =
             [
                 (2, "Г", 2, 1),
@@ -795,7 +770,6 @@ public class ListPagingTests(PostgresFixture postgres)
             await DeliveryListTests.ReadIdsAsync(client, admin, "/api/dispatchers?sort=lastName&desc=true", cancellationToken, "userId"));
     }
 
-    /// <summary>A driver whose account carries the name given, optionally holding a vehicle.</summary>
     private static async Task<DriverId> DriverNamedAsync(
         AppDbContext context,
         string firstName,

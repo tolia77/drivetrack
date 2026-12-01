@@ -18,27 +18,11 @@ using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace DriveTrack.Integration.Tests.Localization;
 
-/// <summary>
-/// The language a user chose, end to end: the endpoint that records it, the screens that follow it,
-/// and the four ways the endpoint can be asked for something it must refuse.
-/// <para>
-/// Everything here runs against <c>ApiFactory</c>, which boots the real <c>Program.cs</c>: the real
-/// localization middleware, the real provider chain, the real antiforgery. A switch asserted against
-/// a hand-built pipeline would prove only that the test author understood the framework.
-/// </para>
-/// </summary>
 public class CultureSwitchTests(PostgresFixture postgres)
 {
     private const string SetCulture = "/set-culture";
 
-    /// <summary>The sign-in page: statically rendered, so its markup is in the response.</summary>
-    /// <remarks>
-    /// The page every one of these tests reads back, and it is chosen rather than convenient: with
-    /// prerendering off a routed screen's markup is not in the first response at all, so a
-    /// statically rendered page is the only place the HTML a switch produces can actually be read.
-    /// It is also the page that matters most: somebody who cannot read the sign-in screen cannot
-    /// sign in to change anything.
-    /// </remarks>
+    // Statically rendered: with prerendering off, a routed screen's markup isn't in the response.
     private const string StaticPage = "/sign-in";
 
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
@@ -57,8 +41,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_visitor_who_has_chosen_nothing_is_served_Ukrainian_whatever_their_browser_asks()
     {
-        // The case that has to keep holding: this change must be
-        // invisible to everybody who does not go looking for it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -79,8 +61,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task Choosing_English_writes_a_cookie_that_outlives_the_browser_session_and_returns_the_page_in_English()
     {
-        // The switch, driven the way a browser drives it: read the page, post the
-        // form it rendered, follow the redirect, read the page back.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
@@ -95,39 +75,29 @@ public class CultureSwitchTests(PostgresFixture postgres)
         Assert.NotNull(written);
         Assert.Contains("en-US", Uri.UnescapeDataString(written), StringComparison.Ordinal);
 
-        // "and a new browser session": a session cookie would put the reader back into Ukrainian
-        // the next morning with nothing on screen to explain why. A relative lifetime rather than an
-        // absolute one, because the endpoint has no clock it is allowed to read.
+        // Persistent, not a session cookie; max-age because the endpoint has no clock it may read.
         Assert.Contains("max-age=", written, StringComparison.OrdinalIgnoreCase);
 
-        // The name the host writes and the name the provider reads have to be the same string, and
-        // they are declared in two files - so the one the browser is actually sent is asserted here.
-        // House convention rather than the framework's .AspNetCore.Culture.
+        // The name is declared in two files, so the one actually sent is asserted.
         Assert.StartsWith("drivetrack.culture=", written, StringComparison.Ordinal);
 
-        // The attributes, because every one of them is a decision the endpoint makes in silence.
-        // Path=/ or the choice applies to one directory; Lax or a top-level navigation from another
-        // site arrives without it; HttpOnly because nothing in the browser reads it.
+        // Path=/ or it applies to one directory; Lax so cross-site navigation carries it;
+        // HttpOnly since no script reads it.
         Assert.Contains("path=/", written, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=lax", written, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("httponly", written, StringComparison.OrdinalIgnoreCase);
 
-        // Not secure over plain HTTP, which is the SameAsRequest default the session cookie also
-        // has and the compose stack needs: a Secure cookie on an http:// origin is one the browser
-        // discards, and the reader's choice would not survive the redirect.
+        // Not Secure over plain HTTP: the browser would discard it on an http:// origin.
         Assert.DoesNotContain("secure", written, StringComparison.OrdinalIgnoreCase);
 
         using var page = await client.GetAsync(new Uri(StaticPage, UriKind.Relative), cancellationToken);
         var html = await BodyAsync(page, cancellationToken);
 
-        // Both halves: the screen is in English, and the document says so. Assistive technology and
-        // a browser's translation offer read the second one, and nothing else in the suite would
-        // notice it still saying uk over an English page.
+        // The lang attribute matters to assistive technology and browser translation.
         Assert.Equal("en", LanguageOf(html));
         Assert.Contains(Catalogue("UiText.en.resx", "SignInTitle"), html, StringComparison.Ordinal);
         Assert.DoesNotContain(Catalogue("UiText.resx", "SignInTitle"), html, StringComparison.Ordinal);
 
-        // And the choice survives a further navigation rather than being a one-page effect.
         using var again = await client.GetAsync(new Uri(StaticPage, UriKind.Relative), cancellationToken);
 
         Assert.Equal("en", LanguageOf(await BodyAsync(again, cancellationToken)));
@@ -141,8 +111,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
         bool secureRequest,
         bool expected)
     {
-        // The two rows the plain-HTTP default cannot show: Always must mark the cookie over http://,
-        // and None must leave it unmarked even over https:// - the pair SameAsRequest would invert.
+        // Always must mark the cookie over http://, and None must leave it unmarked over https://.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(
             postgres.ConnectionString,
@@ -180,9 +149,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task Switching_back_to_Ukrainian_works_the_same_way()
     {
-        // The other direction, which is not symmetric for free: Ukrainian is also the fallback, so
-        // an endpoint that silently wrote nothing for uk-UA would look identical here until the day
-        // somebody defaulted the product to English.
+        // uk-UA is also the fallback, so a no-op endpoint would look identical without this.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
@@ -208,9 +175,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_culture_nobody_supports_is_refused_without_a_cookie_and_without_a_500()
     {
-        // de-DE parses, constructs and formats perfectly - it is a real culture with no catalogue.
-        // Written to the cookie it would leave every later request falling back to Ukrainian while
-        // the browser held a language the product never had.
+        // de-DE is a real culture with no catalogue.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
@@ -228,9 +193,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_post_carrying_no_antiforgery_token_is_refused_and_writes_nothing()
     {
-        // Without the explicit ValidateRequestAsync this endpoint would take a cross-site form's
-        // word for what language somebody reads their screens in. Harmless-sounding, and still a
-        // page a user cannot read served by their own session.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
@@ -250,11 +212,8 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_post_whose_body_is_not_a_form_is_refused_rather_than_throwing()
     {
-        // ReadFormAsync throws on a request carrying no form content type, and an unhandled throw
-        // in a minimal-API delegate is a 500 - for a malformed request that has a perfectly good
-        // 400 waiting for it. The token goes in the header, which is where antiforgery looks when
-        // there is no form to look in, so this reaches the body read rather than stopping short of
-        // it: without the content-type check the answer here is 500.
+        // ReadFormAsync throws without a form content type (a 500); the token goes in the header so the body
+        // read is reached.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
@@ -275,16 +234,12 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_return_address_that_is_not_local_is_refused_and_the_caller_goes_to_the_root()
     {
-        // The open-redirect row. The return address arrives in the form, which means it arrives
-        // from whoever built the form - so an unchecked redirect would let any site borrow this
-        // origin to make its own hop look legitimate.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = Browser(factory);
 
-        // The last three are the ones IsLocalUrl alone would not settle: "~/deliveries" is an
-        // app-relative form nothing here expands, and the two backslash spellings are how a browser
-        // is persuaded to read a path as an authority.
+        // IsLocalUrl alone doesn't settle the last three: "~/" is app-relative and backslashes can be read as
+        // an authority.
         var hostileUrls = new[]
         {
             "https://evil.test",
@@ -294,9 +249,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
             "/\\evil.test",
             "\\\\evil.test",
 
-            // Not an open redirect but the same check's job: a return address carrying CR/LF would
-            // reach Location verbatim, and the header writer throws on it - a 500 out of the one
-            // guard that exists to keep this endpoint from being abused.
+            // CR/LF would make the Location header writer throw.
             "/deliveries\r\nX-Injected: 1",
         };
 
@@ -325,10 +278,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task The_error_envelope_speaks_the_language_the_cookie_chose()
     {
-        // The wire message and the field messages both come out of ErrorMessages, so this is
-        // the whole REST surface's language in one request. Asserted against the catalogue's own
-        // values rather than against a quoted sentence: a reworded entry should not fail this test,
-        // and an untranslated one must.
+        // Compared with catalogue values: rewording mustn't fail this, a missing translation must.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -344,13 +294,9 @@ public class CultureSwitchTests(PostgresFixture postgres)
             Catalogue("ErrorMessages.en.resx", nameof(ErrorCode.COMMON_VALIDATION_FAILED)),
             english.Message);
 
-        // The probe's two field errors: one keyed PERSISTENCE_CHECK_VIOLATION, one keyed
-        // COMMON_VALIDATION_FAILED. Both have to move with the culture, not only the headline.
         Assert.NotEmpty(english.Fields);
 
-        // The key sets first, and as sets: indexing the Ukrainian dictionary by an English key the
-        // loop below found would throw KeyNotFoundException, which says nothing about which field
-        // went missing. A count comparison has the same hole.
+        // Key sets first: indexing by a missing key throws without naming it.
         Assert.Equal(
             ukrainian.Fields.Keys.Order(StringComparer.Ordinal).ToArray(),
             english.Fields.Keys.Order(StringComparer.Ordinal).ToArray());
@@ -367,9 +313,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public async Task A_screen_names_a_refused_field_in_the_reader_s_own_language()
     {
-        // The other catalogue the envelope does not reach: FieldNames is read by DtFailureBanner
-        // alone, so nothing over HTTP can see whether it was translated. Rendered under each
-        // culture through the harness's culture parameter.
+        // FieldNames is read only by DtFailureBanner, so it is invisible over HTTP.
         var failures = new Dictionary<string, object?>
         {
             ["Failures"] = (IReadOnlyList<ScreenFailure>)
@@ -399,42 +343,23 @@ public class CultureSwitchTests(PostgresFixture postgres)
     public async Task The_navigation_offers_both_languages_and_posts_them_to_the_endpoint_that_records_them(
         UserRole? role)
     {
-        // The join every other test here leaves open: the endpoint is exercised by a form this test
-        // file builds, and the control is rendered by a component nothing posts. Swap the two button
-        // values, drop the antiforgery token, or point the form somewhere else, and every assertion
-        // above still passes while the control on the screen does nothing.
-        //
-        // Rendered for an anonymous visitor as well as a signed-in one, because the visitor is the
-        // one who needs it most: somebody who cannot read a page cannot sign in to change the
-        // language.
-        // Rendered somewhere other than the root, because the root is the one location for which a
-        // component that reads the current path and one that reads nothing produce the same markup.
+        // Rendered at a non-root path: at the root, reading and ignoring the current path give the same markup.
         const string path = "/deliveries";
 
         var html = await ShellCaller.RenderAsync<NavMenu>(role, path: path);
 
-        // The menu's own root, which is the <nav> the switcher sits inside. `dt-nav` rather than
-        // Bootstrap's `flex-column`: the shell wears the design system's frame now, and the class
-        // that used to hold the column together is one the framework happened to provide.
         var form = SharedMarkup.ElementWithClass(html, "nav", "dt-nav");
 
         Assert.Contains($"action=\"{SetCulture}\"", html, StringComparison.Ordinal);
         Assert.Contains("method=\"post\"", form, StringComparison.Ordinal);
 
-        // The value, not merely the field. An absolute URI here - NavigationManager.Uri unconverted
-        // - is refused by the endpoint's local-URL check and silently sends every switch to the
-        // root, which is a page the reader was not on and no assertion about the name would notice.
+        // Must be a local URL: an absolute NavigationManager.Uri is refused and redirects to the root.
         Assert.Contains(
             $"name=\"returnUrl\" value=\"{path}\"",
             html,
             StringComparison.Ordinal);
 
-        // The token itself is asserted against the source rather than the render: the harness stubs
-        // AntiforgeryStateProvider with one that answers null, so <AntiforgeryToken /> emits nothing
-        // here. That a real token reaches a real page is proven over HTTP by every other test in
-        // this file, each of which reads one off /sign-in and posts it. The form is the shared
-        // DtLanguageSwitch, which the menu and the landing page both draw, so the token is in its
-        // source - and the menu has to be drawing that component rather than a form of its own.
+        // The token is checked in source: the harness's AntiforgeryStateProvider returns null, so none renders.
         Assert.Contains(
             "<AntiforgeryToken />",
             SharedMarkup.ReadShared("DtLanguageSwitch.razor"),
@@ -444,31 +369,21 @@ public class CultureSwitchTests(PostgresFixture postgres)
             SharedMarkup.ReadComponent("Layout", "NavMenu.razor"),
             StringComparison.Ordinal);
 
-        // One field named `culture`, and both cultures spelled exactly as Program.cs matches them:
-        // an option carrying "en" or "uk" would be refused by the endpoint and the page would come
-        // back unchanged.
+        // Spelled exactly as Program.cs matches them; "en" or "uk" would be refused.
         Assert.Contains("name=\"culture\"", html, StringComparison.Ordinal);
         OptionFor("uk-UA", html);
         OptionFor("en-US", html);
 
-        // The select posts the moment it changes. A DOM attribute rather than a Blazor handler,
-        // because the access-denied page renders this menu with no circuit behind it.
+        // A DOM attribute, not a Blazor handler: the access-denied page has no circuit.
         Assert.Contains("onchange=\"this.form.submit()\"", html, StringComparison.Ordinal);
 
-        // On the navigation's dark ground, so the dark face - the only one the select has now that
-        // the landing header draws a language menu of its own.
         Assert.Contains("class=\"dt-lang__select\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-lang__select--light", html, StringComparison.Ordinal);
 
-        // Both languages are named by their own short codes, and both catalogues carry the same
-        // two - so these two assertions hold under either culture, which is the point: an English
-        // reader looking at a Ukrainian page can still find "EN" on it.
         Assert.Contains(Catalogue("UiText.resx", "LanguageUkrainian"), html, StringComparison.Ordinal);
         Assert.Contains(Catalogue("UiText.resx", "LanguageEnglish"), html, StringComparison.Ordinal);
 
-        // Which language is in force, on the option that is in force. Without this, inverting
-        // IsUkrainian breaks nothing a test can see - the codes are culture-invariant, so the
-        // selection is the only thing in this control that moves with the culture.
+        // The selection is the only part of this control that moves with the culture.
         Assert.Contains("selected", OptionFor("uk-UA", html), StringComparison.Ordinal);
         Assert.DoesNotContain("selected", OptionFor("en-US", html), StringComparison.Ordinal);
 
@@ -477,15 +392,10 @@ public class CultureSwitchTests(PostgresFixture postgres)
         Assert.Contains("selected", OptionFor("en-US", english), StringComparison.Ordinal);
         Assert.DoesNotContain("selected", OptionFor("uk-UA", english), StringComparison.Ordinal);
 
-        // And the rest of the control did follow the culture, which the endonyms cannot show: the
-        // select's accessible name is ordinary UI text and is translated.
         Assert.Contains(Catalogue("UiText.resx", "Language"), html, StringComparison.Ordinal);
         Assert.Contains(Catalogue("UiText.en.resx", "Language"), english, StringComparison.Ordinal);
     }
 
-    /// <summary>The opening tag of the switcher option carrying the given culture value.</summary>
-    /// <param name="culture">The culture the option posts.</param>
-    /// <param name="html">The rendered menu.</param>
     private static string OptionFor(string culture, string html)
     {
         var match = Regex.Match(
@@ -502,9 +412,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
     [Fact]
     public void Each_culture_formats_a_date_and_a_number_its_own_way()
     {
-        // Locale formatting, now a two-sided claim. Asserted against known values rather than
-        // against CurrentCulture, so this fails on a machine whose ICU data is missing rather than
-        // passing because the invariant culture happened to be in scope.
+        // Known values, not CurrentCulture, so missing ICU data fails rather than passing.
         var date = new DateOnly(2026, 9, 16);
 
         Assert.Equal("16.09.2026", date.ToString("d", Ukrainian));
@@ -512,8 +420,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
 
         Assert.Equal("1,234.5", 1234.5m.ToString("N1", English));
 
-        // Ukrainian groups with a non-breaking space, whose exact code point is an ICU decision, so
-        // the assertion is on the parts either side of it rather than on the character itself.
+        // The group separator's exact code point is an ICU detail, so only the parts around it are asserted.
         var grouped = 1234.5m.ToString("N1", Ukrainian);
 
         Assert.StartsWith("1", grouped, StringComparison.Ordinal);
@@ -521,14 +428,9 @@ public class CultureSwitchTests(PostgresFixture postgres)
         Assert.DoesNotContain(".", grouped, StringComparison.Ordinal);
     }
 
-    /// <summary>A client with a cookie jar and no automatic redirects, which is what a browser is here.</summary>
     private static HttpClient Browser(ApiFactory factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    /// <summary>
-    /// Reads the statically rendered page for its antiforgery token, then posts the switch exactly
-    /// as the form in <c>NavMenu</c> posts it.
-    /// </summary>
     private static async Task<HttpResponseMessage> SwitchAsync(
         HttpClient client,
         string culture,
@@ -547,7 +449,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
         return await client.PostAsync(new Uri(SetCulture, UriKind.Relative), form, cancellationToken);
     }
 
-    /// <summary>Reads an antiforgery token off the statically rendered page, into this client's cookie jar.</summary>
     private static async Task<string> TokenAsync(HttpClient client, CancellationToken cancellationToken)
     {
         using var page = await client.GetAsync(new Uri(StaticPage, UriKind.Relative), cancellationToken);
@@ -559,7 +460,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
         return match.Groups[1].Value;
     }
 
-    /// <summary>The <c>Set-Cookie</c> header for the culture cookie, or null when none was written.</summary>
     private static string? SetCultureCookie(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Set-Cookie", out var cookies)
             ? cookies.FirstOrDefault(value =>
@@ -598,12 +498,6 @@ public class CultureSwitchTests(PostgresFixture postgres)
         return (error.GetProperty("message").GetString()!, fields);
     }
 
-    /// <summary>
-    /// The value a named catalogue holds for a key, read from the checked-in file rather than
-    /// quoted here: a reworded entry must not fail these tests, and an untranslated one must.
-    /// </summary>
-    /// <param name="fileName">The catalogue, neutral or <c>.en</c>, under <c>Resources/</c>.</param>
-    /// <param name="key">The key to read.</param>
     private static string Catalogue(string fileName, string key)
     {
         var path = Path.Combine(
@@ -623,11 +517,7 @@ public class CultureSwitchTests(PostgresFixture postgres)
         return value!;
     }
 
-    /// <summary>
-    /// The response body with its character references resolved. The shell ships no widened
-    /// <c>HtmlEncoder</c>, so every Cyrillic letter leaves as <c>&amp;#x412;</c> and a plain
-    /// substring assertion for a Ukrainian sentence would fail against a page that carries it.
-    /// </summary>
+    // No widened HtmlEncoder, so Cyrillic is escaped and must be decoded.
     private static async Task<string> BodyAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken) =>

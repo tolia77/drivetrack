@@ -3,16 +3,6 @@ using DriveTrack.Web.Components.Routing;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The anonymous half and the forbidden half of an authorization failure are
-/// different failures, and the split is a pure function so it can be asserted without a browser.
-/// <para>
-/// The bug this closes is a quiet one. The baseline sent every refused caller to <c>/sign-in</c>,
-/// which tells a caller who is already signed in that they are not — so they sign in again,
-/// succeed, and are refused again. The loop looks like a broken login rather than a missing
-/// permission.
-/// </para>
-/// </summary>
 public class AuthFailureRouteTests
 {
     [Fact]
@@ -30,9 +20,7 @@ public class AuthFailureRouteTests
     [Fact]
     public void The_two_answers_are_different_routes()
     {
-        // Guards the pair above against being collapsed back into one answer: two assertions that
-        // each pin a literal would both keep passing if someone changed the page names and the
-        // strings together, but not if the split itself went away.
+        // Pins the split itself, which two literal assertions alone would not.
         Assert.NotEqual(
             AuthFailureRoute.For(isAuthenticated: true),
             AuthFailureRoute.For(isAuthenticated: false),
@@ -46,16 +34,12 @@ public class AuthFailureRouteTests
 
         Assert.Contains("AuthFailureRoute.For(", source, StringComparison.Ordinal);
 
-        // A second, hand-written destination beside the call would be the decision leaking back
-        // into the component - the exact thing extracting it was for.
         Assert.DoesNotContain(@"NavigateTo(""/", source, StringComparison.Ordinal);
     }
 
     [Fact]
     public void The_route_view_redirect_renders_nothing_on_either_path()
     {
-        // With prerendering off and nothing rendered here, the protected component's
-        // markup cannot reach the response while the redirect is being decided or after it.
         var source = SharedMarkup.ReadComponent("Routing", "RedirectOnAuthFailure.razor");
 
         var markup = StripNonMarkup(source);
@@ -66,7 +50,6 @@ public class AuthFailureRouteTests
             $"RedirectOnAuthFailure renders markup:{Environment.NewLine}{markup}");
     }
 
-    /// <summary>Removes the Razor comments and the <c>@code</c> block, leaving only rendered markup.</summary>
     private static string StripNonMarkup(string source)
     {
         source = Regex.Replace(source, @"@\*.*?\*@", " ", RegexOptions.Singleline, TimeSpan.FromSeconds(5));

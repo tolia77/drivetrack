@@ -15,13 +15,8 @@ using DashboardScreen = DriveTrack.Web.Components.Pages.Dashboard.DashboardPage;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The dashboard screen over a stubbed service: what it draws for a given view, and what it draws
-/// when the view cannot be read. Which rows each figure counts is <c>DashboardServiceTests</c>'s.
-/// </summary>
 public class DashboardScreenTests
 {
-    /// <summary>9:15 in Kyiv: a morning, by the local hour the view carries.</summary>
     private static readonly DateTimeOffset Morning = new(2026, 10, 22, 9, 15, 0, TimeSpan.FromHours(3));
 
     [Fact]
@@ -34,30 +29,24 @@ public class DashboardScreenTests
         Assert.Contains("відкритих доставок: 18", text, StringComparison.Ordinal);
         Assert.Contains("водіїв на зміні: 4", text, StringComparison.Ordinal);
 
-        // The four tiles, each with its own sentence.
         Assert.Contains("Очікує: 7 · У дорозі: 11", text, StringComparison.Ordinal);
         Assert.Contains("З підтвердженням доставки: 22", text, StringComparison.Ordinal);
         Assert.Contains("4 / 7", text, StringComparison.Ordinal);
         Assert.Contains("Перша зміна відкрита", text, StringComparison.Ordinal);
 
-        // The warning, with both figures and the advice under it.
         var warning = SharedMarkup.ElementWithClass(html, "div", "dt-banner--warning");
         Assert.Contains("Прострочено доставок: 3. Доставок без водія: 2.", SharedMarkup.TextOf(warning), StringComparison.Ordinal);
         Assert.Contains("Призначте водія", SharedMarkup.TextOf(warning), StringComparison.Ordinal);
 
-        // The two actions, each an icon and its words.
         Assert.Contains(@"href=""chat""", html, StringComparison.Ordinal);
         Assert.Contains(@"href=""deliveries""", html, StringComparison.Ordinal);
         Assert.Contains("Створити доставку", text, StringComparison.Ordinal);
 
-        // Today's card: how many of the open deliveries it shows, the row's driver - or the
-        // absence of one in words - and the overdue mark beside the status.
         Assert.Contains("Найближчі 2 з 18", text, StringComparison.Ordinal);
         Assert.Contains("вул. Хрещатик, 22", text, StringComparison.Ordinal);
         Assert.Contains("Без водія", text, StringComparison.Ordinal);
         Assert.Contains("dt-badge--overdue", html, StringComparison.Ordinal);
 
-        // The rest of the cards.
         Assert.Contains("dt-dashboard-chat", html, StringComparison.Ordinal);
         Assert.Contains("Буду о 11:05", text, StringComparison.Ordinal);
         Assert.Contains("Renault Master · AA 1234 BK", text, StringComparison.Ordinal);
@@ -118,9 +107,7 @@ public class DashboardScreenTests
     [Fact]
     public async Task The_long_lists_stack_in_the_wide_column_and_the_short_cards_in_the_narrow_one()
     {
-        // Two stacks rather than rows of pairs: a row is as tall as its taller card, which left a
-        // hole under whichever card of a pair was short. Stated as document order because each
-        // column is a plain stack - the wide one opens first and closes before the narrow one opens.
+        // Asserted as document order: the wide column's stack closes before the narrow one opens.
         var html = await RenderAsync(UserRole.Dispatcher, Busy());
 
         string[] order =
@@ -159,7 +146,6 @@ public class DashboardScreenTests
         Assert.DoesNotContain("dt-dashboard-conversations", html, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-dashboard-chat", html, StringComparison.Ordinal);
 
-        // Everything else is still there.
         Assert.Contains("dt-dashboard-activity", html, StringComparison.Ordinal);
         Assert.Contains("Створити доставку", SharedMarkup.TextOf(html), StringComparison.Ordinal);
     }
@@ -215,10 +201,7 @@ public class DashboardScreenTests
         Assert.Contains("7 Pending · 11 In transit", text, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The page's text without what the view itself supplied in Latin letters - a vehicle's model
-    /// and plate - so what is left is only what the screen says in its own words.
-    /// </summary>
+    /// <summary>Strips the Latin text the view supplied (model, plates), leaving only the screen's own words.</summary>
     private static string Visible(string text) =>
         text.Replace("Renault Master", string.Empty, StringComparison.Ordinal)
             .Replace("AA 1234 BK", string.Empty, StringComparison.Ordinal)

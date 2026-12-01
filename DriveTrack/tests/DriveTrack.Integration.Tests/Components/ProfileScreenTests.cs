@@ -13,19 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// Profile, password and email changes as the one screen a user actually reaches them through.
-/// <para>
-/// Rendered rather than read as source, because no arrangement of words can tell a screen that
-/// offers a client their phone number from one that offers a dispatcher a box with nowhere to store
-/// what they type. Statically, so the assertions are about the first pass a browser would receive;
-/// the one decision a click would exercise is lifted into <see cref="ProfileEdit"/> and asserted
-/// directly.
-/// </para>
-/// </summary>
 public class ProfileScreenTests
 {
-    /// <summary>The heading row: the screen's title, and nothing else this screen puts beside it.</summary>
     private static readonly Regex PageHead = new(
         @"<div\b[^>]*class=""[^""]*\bdt-page-head\b[^""]*""[^>]*>(?<body>.*?)</div>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -34,11 +23,7 @@ public class ProfileScreenTests
     [Fact]
     public async Task The_screen_carries_its_heading_in_the_shared_page_head_and_nothing_beside_it()
     {
-        // <h1> rather than <h2>: `FocusOnNavigate Selector="h1"` in Routes.razor looks for one, and
-        // on a page without it a keyboard user keeps the focus the previous screen had. In the
-        // shared heading row because the product has one heading shape - this screen has no action
-        // of its own to put beside the title and is written the same way all the same, so a reader
-        // moving between screens is not shown two different ways of starting a page.
+        // <h1>: FocusOnNavigate in Routes.razor looks for one.
         var html = await RenderAsync(Client());
 
         var head = PageHead.Match(html);
@@ -49,16 +34,8 @@ public class ProfileScreenTests
 
         Assert.Contains("<h1", body, StringComparison.Ordinal);
 
-        // The heading carries the glyph the navigation already uses for this destination.
-        // It was the last of the signed-in application screens whose <h1> had none. Outside that
-        // set the claim does not hold and is not made here: SignIn, Register and Error still carry
-        // a bare `dt-type-h1`, none of them being a destination the navigation names.
         Assert.Contains("<svg", body, StringComparison.Ordinal);
 
-        // And the three things a user can change are not copied up here. They are actions on the
-        // record the card holds rather than on the screen, so they stay in that card's head - and a
-        // second copy beside the title would be the same control offered twice, which is what the
-        // exactly-once count above this would catch and this states the reason for.
         Assert.DoesNotContain("<button", body, StringComparison.Ordinal);
 
         foreach (var action in new[] { "dt-profile-edit", "dt-profile-password", "dt-profile-email" })
@@ -71,8 +48,6 @@ public class ProfileScreenTests
     [Fact]
     public async Task The_screen_offers_an_edit_a_password_change_and_an_address_change()
     {
-        // Profile, password and email are one thing a user came here to do, so they are one screen
-        // - but three dialogs, because they are three operations with three different refusals.
         var html = await RenderAsync(Client());
 
         Assert.Equal(3, SharedMarkup.Occurrences(html, @"class=""dt-dialog"""));
@@ -92,8 +67,6 @@ public class ProfileScreenTests
     [Fact]
     public async Task The_screen_still_reads_out_the_profile_it_is_about_to_edit()
     {
-        // The profile read-out is not replaced by the editing: a user has to see what they are
-        // changing, and a driver's licence number is still on the page.
         var html = await RenderAsync(Driver());
         var text = WebUtility.HtmlDecode(html);
 
@@ -106,14 +79,7 @@ public class ProfileScreenTests
     [Fact]
     public async Task Only_a_client_is_offered_a_phone_number()
     {
-        // The role model gives no role but a client a row to keep a number in. A box a dispatcher,
-        // a driver or an administrator could fill in would be refused on every save, which is worse
-        // than not offering it - so the negative half renders all three rather than standing on
-        // one.
-        //
-        // What a static render can say about the box is that it is there. Whether it arrives
-        // *filled* is ShowEditAsync's work, and a static render never reaches a click - so the
-        // stored number is asserted where this pass really does put it, in the read-only row.
+        // A static render cannot reach the click that fills the box, so the stored number is asserted in the read-only row.
         var client = await RenderAsync(Client());
 
         Assert.Contains(@"id=""profile-phone""", client, StringComparison.Ordinal);
@@ -129,7 +95,6 @@ public class ProfileScreenTests
 
             Assert.DoesNotContain(@"id=""profile-phone""", html, StringComparison.Ordinal);
 
-            // And no read-out row either: there is nothing to show, so nothing claims there is.
             Assert.DoesNotContain("+380", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
         }
     }
@@ -137,8 +102,6 @@ public class ProfileScreenTests
     [Fact]
     public async Task No_password_box_is_ever_pre_filled()
     {
-        // Only a hash is stored, so there is nothing to pre-fill them with - and a refused
-        // change must not render the submitted password back either.
         var html = await RenderAsync(Client());
 
         foreach (var id in new[]
@@ -163,10 +126,6 @@ public class ProfileScreenTests
     [Fact]
     public async Task Every_word_the_screen_renders_of_its_own_is_Ukrainian()
     {
-        // Translation, read back from the rendered page rather than from the source: the heading,
-        // the dialog titles, the field labels and every action are the product's words. The
-        // read-out values are data - an email address is Latin by nature - so they are not in scope
-        // here.
         var html = await RenderAsync(Client());
 
         var chrome = new List<string>();
@@ -193,7 +152,6 @@ public class ProfileScreenTests
         {
             var body = SharedMarkup.ElementWithClass(html, "button", action);
 
-            // An action carries a glyph and its text, never one without the other.
             Assert.Contains("<svg", body, StringComparison.Ordinal);
 
             chrome.Add(body);
@@ -211,17 +169,14 @@ public class ProfileScreenTests
     [Fact]
     public void The_form_leaves_the_phone_number_absent_for_a_caller_who_has_no_row_for_one()
     {
-        // The one decision the screen takes, lifted where a test can reach it. Sending the field as
-        // a present null instead would refuse a dispatcher's own rename on every save, and a private
-        // method inside a generated component class is reachable by nothing.
+        // A present null instead would refuse a dispatcher's own rename on every save.
         var dispatcher = ProfileEdit.ToProfileCommand("Ігор", "Ковальчук", null, isClient: false);
 
         Assert.False(dispatcher.PhoneNumber.HasValue);
         Assert.True(dispatcher.FirstName.HasValue);
         Assert.Equal("Ігор", dispatcher.FirstName.Value);
 
-        // And a client's number travels, including the present-null that asks to clear it - which
-        // the merged state refuses rather than the screen silently dropping.
+        // A client's present null asks to clear the number, which the merged state refuses.
         var client = ProfileEdit.ToProfileCommand("Олена", "Петренко", "+380441234567", isClient: true);
 
         Assert.True(client.PhoneNumber.HasValue);
@@ -236,13 +191,8 @@ public class ProfileScreenTests
     [Fact]
     public void The_edit_form_opens_carrying_the_stored_profile()
     {
-        // The other half of the same lift, and the half nothing else observes. The edit command
-        // says what the form shows, so a box the user leaves as they found it has to send the value
-        // that was already in it. Drop a line from Fill and every self-service save sends a
-        // present-null name, which ProfileStateValidator refuses 422 - while the ToProfileCommand
-        // test above, handed string literals rather than anything a form produced, carries on
-        // passing. A static render cannot reach the click that calls this, so this is where it is
-        // asserted instead.
+        // A static render cannot reach the click that calls Fill; a dropped line would send a present-null name (422)
+        // while the test above still passes.
         var form = new ProfileEditForm();
 
         form.Fill(Client());
@@ -251,13 +201,11 @@ public class ProfileScreenTests
         Assert.Equal("Петренко", form.LastName, StringComparer.Ordinal);
         Assert.Equal("+380441234567", form.PhoneNumber, StringComparer.Ordinal);
 
-        // Never pre-filled, by the same rule the render asserts about the markup.
         Assert.Null(form.CurrentPassword);
         Assert.Null(form.NewPassword);
         Assert.Null(form.NewPasswordConfirmation);
 
-        // A driver has no client row, so the phone travels as the null it is rather than as a stale
-        // number from whoever the form was filled from last.
+        // The phone resets to null rather than keeping a stale number from the previous fill.
         form.Fill(Dispatcher());
 
         Assert.Null(form.PhoneNumber);
@@ -266,10 +214,7 @@ public class ProfileScreenTests
     [Fact]
     public void The_screen_takes_no_authorization_decision_of_its_own()
     {
-        // RequireSelf inside IUserService is the only place a request is refused, and it is what
-        // lets an administrator change a client's email. A role on the page attribute
-        // or an <AuthorizeView> here would be a second copy of that rule, worded differently, that
-        // no test of the rule would ever read.
+        // RequireSelf in IUserService is the only refusal; a page role or <AuthorizeView> would be a second copy.
         var screen = SharedMarkup.ReadComponent("Pages", "Accounts", "ProfilePage.razor");
 
         Assert.Contains("@attribute [Authorize]", screen, StringComparison.Ordinal);
@@ -334,7 +279,6 @@ public class ProfileScreenTests
                 services.AddSingleton<IUserService>(new StubUsers(profile));
             });
 
-    /// <summary>A signed-in caller matching the profile under render, and nothing else.</summary>
     private sealed class StubCaller(UserProfile profile) : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -348,10 +292,7 @@ public class ProfileScreenTests
         public ClientId? ClientId => null;
     }
 
-    /// <summary>
-    /// One profile, answered without a database. Every write throws: a static render never reaches
-    /// one, so a screen that called it during rendering would fail loudly rather than pass quietly.
-    /// </summary>
+    // Every write throws, so a screen that wrote during render would fail loudly.
     private sealed class StubUsers(UserProfile profile) : IUserService
     {
         public Task<UserProfile> GetProfileAsync(UserId userId, CancellationToken cancellationToken) =>

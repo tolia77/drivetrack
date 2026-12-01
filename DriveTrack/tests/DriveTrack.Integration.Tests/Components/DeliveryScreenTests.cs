@@ -27,20 +27,7 @@ using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// What the two delivery screens actually render, with the capabilities stubbed.
-/// <para>
-/// A source scan cannot make these claims. "The dispatch board offers a create action and the
-/// own-deliveries screen does not" and "a location with no address shows its coordinates" are
-/// properties of the output, and the files contain all the same words whether they hold or not.
-/// </para>
-/// <para>
-/// Rendering is static — <see cref="ComponentRenderer"/> never reaches <c>OnAfterRenderAsync</c> and
-/// dispatches no events. The sort and filter rules are the server's now, and are asserted against
-/// a real database in <c>DeliveryListTests</c>; what is asserted here is what the screens ask for
-/// and what they draw of the answer.
-/// </para>
-/// </summary>
+/// <summary>Static rendering: no OnAfterRenderAsync and no events. Sort and filter rules are tested in DeliveryListTests.</summary>
 public partial class DeliveryScreenTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 9, 7, 12, 0, 0, TimeSpan.Zero);
@@ -55,67 +42,48 @@ public partial class DeliveryScreenTests
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// Every stem the product gives a picker, and the only four the suite names. A render under one
-    /// of them must show no trace of the other three.
-    /// </summary>
     private static readonly string[] Stems = ["pickup", "dropoff", "request-pickup", "request-dropoff"];
 
-    /// <summary>
-    /// The caption a picker is given in these cases. Deliberately not one of the two the screens
-    /// use: a component that captioned its map from its own resources would pass on either of those.
-    /// </summary>
+    /// <summary>Deliberately not a caption the screens use, so a picker captioning itself would fail.</summary>
     private const string PickerLabel = "Підпис для перевірки";
 
-    /// <summary>One <c>&lt;DtLocationPicker&gt;</c> call and everything it was handed.</summary>
     private static readonly Regex Picker = new(
         @"<DtLocationPicker\b(?<attributes>[^>]*)>",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// The three sort glyphs as <c>Icon.razor</c> draws them: the stacked pair every sortable
-    /// heading wears, and the two single chevrons the sorted one swaps it for.
-    /// </summary>
+    /// <summary>SVG paths as Icon.razor draws them: the unsorted pair, then ascending and descending.</summary>
     private const string SortGlyph = "M8 10l4-4 4 4M8 14l4 4 4-4";
 
-    /// <inheritdoc cref="SortGlyph" />
     private const string AscendingGlyph = "M7 14l5-5 5 5";
 
-    /// <inheritdoc cref="SortGlyph" />
     private const string DescendingGlyph = "M7 10l5 5 5-5";
 
-    /// <summary>The one heading that claims a direction, whichever column it turns out to be.</summary>
     private static readonly Regex SortedHeader = new(
         @"<th\b[^>]*aria-sort=""ascending""[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The actions heading, found by the class the table reserves the column with.</summary>
     private static readonly Regex ActionsHeader = new(
         @"<th\b[^>]*class=""[^""]*\bdt-table-actions\b[^""]*""[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>One window cell, whatever shape of window it holds.</summary>
     private static readonly Regex WindowCell = new(
         @"<td\b[^>]*class=""[^""]*\bdt-table-window\b[^""]*""[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>One merged package cell, whichever of its two halves the row happens to carry.</summary>
     private static readonly Regex PackageCell = new(
         @"<td\b[^>]*class=""[^""]*\bdt-my-delivery-package\b[^""]*""[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The filter panel: a form wearing the card surface.</summary>
     private static readonly Regex FilterPanel = new(
         @"<form\b[^>]*class=""[^""]*\bdt-filters\b[^""]*""[^>]*>",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The heading row: the screen's title and the action that opens an empty form.</summary>
     private static readonly Regex PageHead = new(
         @"<div\b[^>]*class=""[^""]*\bdt-page-head\b[^""]*""[^>]*>(?<body>.*?)</div>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -131,9 +99,6 @@ public partial class DeliveryScreenTests
     [InlineData(false)]
     public async Task Every_column_heading_and_field_label_is_Ukrainian(bool dispatch)
     {
-        // Translation, asserted on the rendered chrome rather than on the source: a key that
-        // resolved to its own name would read as Latin here and nowhere else. The data cells are
-        // excluded on purpose - a coordinate is digits and punctuation by nature.
         var html = dispatch
             ? await RenderDeliveriesAsync(UserRole.Dispatcher)
             : await RenderMyDeliveriesAsync();
@@ -158,10 +123,7 @@ public partial class DeliveryScreenTests
     [InlineData("MyDeliveriesPage.razor", "Driver,Client")]
     public void Each_screen_is_reserved_to_the_roles_that_have_a_use_for_it(string fileName, string roles)
     {
-        // The attribute is what routes a wrong role to /access-denied instead of into an error
-        // boundary. It is a convenience and not the decision - IAccessGuard settles that,
-        // and the API suites assert it - but nothing else pins the attribute, and its absence is
-        // invisible in a diff.
+        // The attribute is a convenience, not the decision (IAccessGuard is), but nothing else pins it.
         var page = SharedMarkup.ReadComponent("Pages", fileName);
 
         Assert.Contains(
@@ -169,10 +131,6 @@ public partial class DeliveryScreenTests
             page,
             StringComparison.Ordinal);
     }
-
-    // -------------------------------------------------------------------------------------
-    // Rendering
-    // -------------------------------------------------------------------------------------
 
     private static Task<string> RenderDeliveriesAsync(
         UserRole role,
@@ -189,18 +147,8 @@ public partial class DeliveryScreenTests
                 services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
             });
 
-    /// <summary>
-    /// The dispatch board with its rows, for the phone-layout suite next door. A dispatcher rather
-    /// than an administrator, because the row a dispatcher is shown is the smaller of the two and
-    /// a wrapper that held the table for one holds it for both.
-    /// </summary>
     internal static Task<string> RenderBoardAsync() => RenderDeliveriesAsync(UserRole.Dispatcher);
 
-    /// <summary>
-    /// The own-deliveries screen with its rows, for the phone-layout suite next door: this class
-    /// already keeps the stubs it is given, and a second set of them would be a second answer to
-    /// what the screen reads.
-    /// </summary>
     internal static Task<string> RenderOwnDeliveriesAsync() =>
         RenderMyDeliveriesAsync(StubDeliveryService.Assigned);
 
@@ -219,30 +167,19 @@ public partial class DeliveryScreenTests
     private static DateTimeOffset Local(int year, int month, int day) =>
         new DateTimeOffset(new DateTime(year, month, day, 12, 0, 0, DateTimeKind.Local)).ToUniversalTime();
 
-    /// <summary>The language every screen here renders in, which is what its dates are formatted by.</summary>
     private static readonly CultureInfo Ukrainian = CultureInfo.GetCultureInfo("uk-UA");
 
-    /// <summary>
-    /// One bound of a window as the board writes it: local time, in the reader's own culture.
-    /// Composed rather than written out, so the case says what shape the cell takes and does not
-    /// also pin a date format that would fail on a machine in another zone.
-    /// </summary>
+    /// <summary>Composed rather than a literal, so the case passes in any time zone.</summary>
     private static string Moment(DateTimeOffset instant) =>
         instant.ToLocalTime().ToString("g", Ukrainian);
 
-    /// <summary>The far bound of a same-day window, which needs only its time.</summary>
     private static string Time(DateTimeOffset instant) =>
         instant.ToLocalTime().ToString("t", Ukrainian);
 
-    /// <summary>
-    /// A cell's words, with the whitespace its markup was indented with collapsed: what is under
-    /// test is what the cell says, not how the Razor file is laid out.
-    /// </summary>
     private static string Words(string html) => Regex
         .Replace(SharedMarkup.TextOf(html), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(5))
         .Trim();
 
-    /// <summary>One dispatch row, with every field a filter or an ordering reads.</summary>
     private static DeliverySummary Row(
         int id = 1,
         bool assigned = true,
@@ -268,10 +205,6 @@ public partial class DeliveryScreenTests
             created ?? Noon,
             overdue);
 
-    /// <summary>
-    /// One own-deliveries row. The counterparties are absent because the type has nowhere to put
-    /// them, which is the whole of withholding them at this tier.
-    /// </summary>
     private static AssignedDeliverySummary OwnRow(
         int id = 1,
         string details = "Одна палета",
@@ -292,7 +225,6 @@ public partial class DeliveryScreenTests
             Noon,
             false);
 
-    /// <summary>A signed-in caller of a chosen role.</summary>
     private sealed class StubCaller(UserRole role) : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -306,25 +238,12 @@ public partial class DeliveryScreenTests
         public ClientId? ClientId => role == UserRole.Client ? new ClientId(2) : null;
     }
 
-    /// <summary>
-    /// The deliveries the two screens read. Writes are not exercised — static rendering dispatches
-    /// no events — so they answer rather than record.
-    /// </summary>
-    /// <param name="assigned">
-    /// What the own-deliveries screen reads. Null is none, which is that screen's empty state.
-    /// </param>
-    /// <param name="board">
-    /// What the dispatch board reads. Null is the pair below - one delivery with both parties and a
-    /// window that has only its far bound, one with neither party and no window at all. A caller
-    /// hands in its own to render a board that is empty, or one whose windows take a shape the pair
-    /// does not carry.
-    /// </param>
+    /// <summary>Writes answer rather than record: static rendering dispatches no events.</summary>
     internal sealed class StubDeliveryService(
         IReadOnlyList<AssignedDeliverySummary>? assigned = null,
         IReadOnlyList<DeliverySummary>? board = null)
         : IDeliveryService
     {
-        /// <summary>What the own-deliveries screen renders when it has rows.</summary>
         internal static readonly AssignedDeliverySummary[] Assigned =
         [
             new(
@@ -373,10 +292,8 @@ public partial class DeliveryScreenTests
                 false),
         ];
 
-        /// <summary>Every view the dispatch board asked for, in order.</summary>
         public List<ListDeliveriesQuery> AskedBoard { get; } = [];
 
-        /// <summary>Every view the own-deliveries screen asked for, in order.</summary>
         public List<ListDeliveriesQuery> AskedMine { get; } = [];
 
         public Task<Paged<DeliverySummary>> ListAsync(
@@ -416,9 +333,6 @@ public partial class DeliveryScreenTests
             CancellationToken cancellationToken) =>
             Task.FromResult(Board[0]);
 
-        // The client request, for the reason every write above answers rather than records:
-        // static rendering dispatches no events, so nothing here is ever called by a screen test -
-        // it exists because widening IDeliveryService widens every implementation of it.
         public Task<AssignedDeliverySummary> RequestAsync(
             RequestDeliveryCommand command,
             CancellationToken cancellationToken) =>
@@ -432,10 +346,6 @@ public partial class DeliveryScreenTests
 
         public Task DeleteAsync(int id, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        // The three timeline members. Answering rather than recording, for the reason the writes
-        // above do: static rendering dispatches no events, so nothing here is ever called by a
-        // screen test - they exist because widening IDeliveryService widens every implementation of
-        // it, which is the compile-time consequence the stub is here to carry.
         public Task<TimelineEntryView> ChangeStatusAsync(
             int id,
             ChangeDeliveryStatusCommand command,
@@ -453,9 +363,6 @@ public partial class DeliveryScreenTests
             CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<TimelineEntryView>>([Entry]);
 
-        // The address search, for the reason the three above are here: static rendering
-        // dispatches no events, so no render test can press the search button - the member exists
-        // because widening IDeliveryService widens every implementation of it.
         public Task<IReadOnlyList<PlaceMatch>> SearchPlacesAsync(
             SearchPlacesQuery query,
             CancellationToken cancellationToken) =>
@@ -471,14 +378,7 @@ public partial class DeliveryScreenTests
             Noon);
     }
 
-    /// <summary>
-    /// Two drivers: one holding the vehicle the capacity hint reads, and one holding nothing.
-    /// <para>
-    /// They differ in their standing as well, because the assignment picker renders it and
-    /// the two branches of that are what a single stub cannot exercise: a rated driver shows the
-    /// average, an unrated one shows the "no value" text and never a zero.
-    /// </para>
-    /// </summary>
+    /// <summary>One rated and one unrated driver, so both branches of the picker's rating render.</summary>
     private sealed class StubDriverService : IDriverService
     {
         internal static readonly DriverSummary Rated = new(
@@ -493,9 +393,6 @@ public partial class DeliveryScreenTests
             "АА1234ВВ",
             Rating: 4.5,
             ReviewCount: 2,
-
-            // On duty, so the picker marks them as such. The pair below is one of each, so
-            // both branches of the marker are covered by the one render.
             OnDuty: true);
 
         internal static readonly DriverSummary Unrated = new(
@@ -511,8 +408,7 @@ public partial class DeliveryScreenTests
             Rating: null,
             ReviewCount: 0,
 
-            // Off duty, and still offered. The assertion that this driver is in the picker
-            // at all is what makes "flag, never block" a property of the screen.
+            // Off duty and still offered: the screen flags, never blocks.
             OnDuty: false);
 
         private static readonly DriverSummary Driver = Rated;
@@ -605,7 +501,6 @@ public partial class DeliveryScreenTests
         public Task DeleteAsync(UserId userId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    /// <summary>The dispatch board with one of its headings within a test's reach.</summary>
     internal sealed class ProbeBoard : Web.Components.Pages.Deliveries.DeliveriesPage
     {
         public static ProbeBoard? Last { get; private set; }

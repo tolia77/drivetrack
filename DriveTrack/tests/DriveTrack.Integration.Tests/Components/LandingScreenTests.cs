@@ -7,18 +7,9 @@ using DriveTrack.Web.Components.Routing;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The landing page as the design draws it ("Landing page (public)" and "Landing header · signed
-/// in"): a public page with its own header and footer rather than the application's sidebar, and
-/// one way in for a caller who already has a session.
-/// <para>
-/// Rendered per caller rather than read off the source, because the claim is about which entry
-/// points each caller is offered, and swapping two guards leaves the file holding the same words.
-/// </para>
-/// </summary>
+// Rendered per caller rather than read off the source: swapping two guards leaves the file's words unchanged.
 public class LandingScreenTests
 {
-    /// <summary>The three sections the header's anchors jump to, in the design's order.</summary>
     private static readonly string[] Sections = ["features", "how", "faq"];
 
     [Fact]
@@ -26,40 +17,33 @@ public class LandingScreenTests
     {
         var html = await ShellCaller.RenderAsync<HomePage>(role: null);
 
-        // The header: sign in, and create an account.
         var header = SharedMarkup.ElementWithClass(html, "header", "dt-landing-header");
 
         AssertActionWithIcon(WithoutPhoneMenu(header), "sign-in");
         AssertActionWithIcon(WithoutPhoneMenu(header), "register");
 
-        // The hero: create an account, and sign in.
         var hero = Section(html, "top");
 
         AssertActionWithIcon(hero, "register");
         AssertActionWithIcon(hero, "sign-in");
 
-        // The closing band: both again.
         var cta = SharedMarkup.ElementWithClass(html, "section", "dt-landing-cta");
 
         AssertActionWithIcon(cta, "register");
         AssertActionWithIcon(cta, "sign-in");
 
-        // The footer's Account column: both, as words like the rest of that column.
         var footer = SharedMarkup.ElementWithClass(html, "footer", "dt-landing-foot");
         var footerLinks = Hrefs(footer);
 
         Assert.Contains("sign-in", footerLinks);
         Assert.Contains("register", footerLinks);
 
-        // Five ways to register and five to sign in - the header, the phone's menu that stands in
-        // for it on a phone, the hero, the closing band and the footer - and none of them leads
-        // into the application.
+        // Five of each: header, phone menu, hero, closing band and footer.
         var links = Hrefs(html);
 
         Assert.Equal(5, links.Count(href => href == "register"));
         Assert.Equal(5, links.Count(href => href == "sign-in"));
 
-        // Every other link goes somewhere on this page: no company or legal pages, no contacts.
         Assert.DoesNotContain("#", links);
         Assert.All(
             links.Where(href => href != "register" && href != "sign-in"),
@@ -81,7 +65,6 @@ public class LandingScreenTests
         var destination = LandingRoute.For(role);
         var label = Catalogue(labelKey);
 
-        // The header's two account buttons become the person and one button into the application.
         var header = SharedMarkup.ElementWithClass(html, "header", "dt-landing-header");
         Assert.Contains("class=\"dt-landing-me\"", header, StringComparison.Ordinal);
         Assert.Matches(@"class=""dt-landing-avatar""[^>]*>ІБ</span>", header);
@@ -91,18 +74,14 @@ public class LandingScreenTests
 
         Assert.Equal(label, SharedMarkup.TextOf(headerWayIn));
 
-        // The hero's primary action is the same way in.
         var heroWayIn = AssertActionWithIcon(Section(html, "top"), destination);
 
         Assert.Equal(label, SharedMarkup.TextOf(heroWayIn));
 
-        // And so is the footer's Account column.
         var footer = SharedMarkup.ElementWithClass(html, "footer", "dt-landing-foot");
 
         Assert.Contains(destination, Hrefs(footer));
 
-        // The person opens an account menu: their own profile, and signing out by the POST the
-        // navigation uses.
         Assert.Contains("popovertarget=\"dt-landing-account-menu\"", header, StringComparison.Ordinal);
 
         var accountMenu = Popover(header, "dt-landing-account-menu");
@@ -112,14 +91,11 @@ public class LandingScreenTests
         Assert.Matches(@"<form\b[^>]*method=""post""[^>]*action=""/sign-out""", accountMenu);
         Assert.Contains(Catalogue("SignOut"), accountMenu, StringComparison.Ordinal);
 
-        // No sign-in or register entry point anywhere, and no closing band, which exists only to
-        // sign somebody up.
         var links = Hrefs(html);
 
         Assert.DoesNotContain("sign-in", links);
         Assert.DoesNotContain("register", links);
 
-        // And no link to nowhere: everything else is this page's own sections.
         Assert.DoesNotContain("#", links);
         Assert.All(
             links.Where(href => href != destination && href != "/profile"),
@@ -139,8 +115,6 @@ public class LandingScreenTests
         AssertActionWithIcon(WithoutPhoneMenu(header), LandingRoute.For(role));
         Assert.DoesNotContain("class=\"dt-landing-me\"", html, StringComparison.Ordinal);
 
-        // The account menu stays - the way out matters more than the greeting - and its button,
-        // with no name to show, is named in words.
         Assert.Contains("popovertarget=\"dt-landing-account-menu\"", header, StringComparison.Ordinal);
         Assert.Contains($"aria-label=\"{Catalogue("LandingAccountMenu")}\"", header, StringComparison.Ordinal);
         Assert.Contains("action=\"/sign-out\"", header, StringComparison.Ordinal);
@@ -149,16 +123,11 @@ public class LandingScreenTests
     [Fact]
     public async Task The_landing_page_stands_in_its_own_frame_without_the_sidebar()
     {
-        // The design draws a public page with its own header and footer. Home names its own layout,
-        // and that layout carries the page and the connection dock - which belongs to the circuit,
-        // not to any screen - and no navigation shell.
         var home = SharedMarkup.ReadComponent("Pages", "HomePage.razor");
 
         Assert.Contains("@layout LandingLayout", home, StringComparison.Ordinal);
 
-        // The page's failures pass through the same boundary every other screen's do, and
-        // the dock sits outside it, as MainLayout has it. Read off the source: the boundary is the
-        // framework's ErrorBoundary, which this harness cannot render without its logger.
+        // Read off the source: this harness cannot render the framework's ErrorBoundary without its logger.
         var layout = SharedMarkup.ReadComponent("Layout", "LandingLayout.razor");
         var markup = Regex.Replace(layout, @"@\*.*?\*@", string.Empty, RegexOptions.Singleline, TimeSpan.FromSeconds(5));
 
@@ -166,8 +135,6 @@ public class LandingScreenTests
         Assert.DoesNotContain("NavMenu", markup, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-shell", markup, StringComparison.Ordinal);
 
-        // And the page itself draws no shell of its own: the brand borrows the shell's mark, which
-        // is the only piece of it the landing page wears.
         var html = await ShellCaller.RenderAsync<HomePage>(role: null);
 
         Assert.DoesNotMatch(@"class=""dt-nav[\s""]", html);
@@ -213,7 +180,7 @@ public class LandingScreenTests
                 TimeSpan.FromSeconds(5))
             .ToArray();
 
-        // One in the header, behind its language menu, and one in the footer, on the dark band.
+        // One in the header's language menu, one in the footer.
         Assert.Equal(2, forms.Length);
 
         foreach (var form in forms)
@@ -228,15 +195,12 @@ public class LandingScreenTests
         var header = SharedMarkup.ElementWithClass(html, "header", "dt-landing-header");
         var footer = SharedMarkup.ElementWithClass(html, "footer", "dt-landing-foot");
 
-        // The header draws the switch as a menu: a button naming the current language, opening a
-        // popover whose two choices are submit buttons of the form, each carrying its culture.
         Assert.Contains("popovertarget=\"dt-landing-language-menu\"", header, StringComparison.Ordinal);
         Assert.Matches(@"id=""dt-landing-language-menu""[^>]*popover", header);
         Assert.DoesNotContain("<select", header, StringComparison.Ordinal);
         AssertLanguageMenuMarks(
             header, current: "uk-UA", other: "en-US", code: Catalogue("LanguageUkrainian"), language: Catalogue("Language"));
 
-        // The footer keeps the select on the dark band.
         Assert.Contains("dt-lang__select", footer, StringComparison.Ordinal);
     }
 
@@ -270,8 +234,6 @@ public class LandingScreenTests
                 phone);
         }
 
-        // The footer, as the phone artboard draws it: the brand and tagline across the top, the two
-        // link columns side by side under it.
         Assert.Matches(
             @"\.dt-landing-foot-grid\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);",
             phone);
@@ -283,27 +245,21 @@ public class LandingScreenTests
     {
         var html = await ShellCaller.RenderAsync<HomePage>(role: null);
 
-        // The photograph is the hero's first child, so everything after it is drawn over it; it is
-        // decoration, and its image says so twice - an empty alternative inside a hidden wrapper.
         Assert.Matches(
             @"<section\b[^>]*id=""top""[^>]*>\s*<div class=""dt-pic-hero-photo""[^>]*aria-hidden=""true""",
             html);
 
         var photo = SharedMarkup.ElementWithClass(html, "div", "dt-pic-hero-photo");
 
-        // An empty alternative: Blazor writes `alt=""` as the bare attribute, which HTML reads the same.
+        // Blazor writes alt="" as the bare attribute, which HTML reads the same.
         Assert.Matches(@"<img\b[^>]*src=""[^""]*images/landing-hero\.jpg""[^>]*\salt(?:="""")?[\s/>]", photo);
 
-        // The theme's hook for the language menu's button, which DtLanguageMenu draws outside this
-        // page's scope - and draws in the sign-in frame's white header too, which carries no hook.
         Assert.Matches(@"<header\b[^>]*class=""dt-landing-header dt-landing-header--on-photo""", html);
     }
 
     [Fact]
     public void The_photograph_ships_with_the_application_and_goes_through_Assets()
     {
-        // Served from this application's web root, never hot-linked, and through `@Assets`, so a
-        // changed photograph is a changed URL rather than a stale cache.
         var image = new FileInfo(Path.Combine(
             RepositoryLayout.ProjectDirectory("DriveTrack.Web"), "wwwroot", "images", "landing-hero.jpg"));
 
@@ -321,8 +277,7 @@ public class LandingScreenTests
     {
         var css = WithoutComments(SharedMarkup.ReadComponent("Pages", "HomePage.razor.css"));
 
-        // By default it lies over the top of the page, see-through, and scrolls away with the hero:
-        // a browser without scroll-driven animations never shows it see-through over white.
+        // Without scroll-driven animations the header simply scrolls away, never see-through over white.
         var header = Regex.Match(
             css,
             @"(?<![-\w])\.dt-landing-header\s*\{(?<body>[^}]*)\}",
@@ -333,8 +288,6 @@ public class LandingScreenTests
         Assert.Contains("position: absolute;", header.Groups["body"].Value, StringComparison.Ordinal);
         Assert.Contains("background-color: transparent;", header.Groups["body"].Value, StringComparison.Ordinal);
 
-        // Pinned, and recoloured over the header's own height of scroll, only inside the feature
-        // query - and nowhere else.
         Assert.Matches(
             @"@supports \(animation-timeline: scroll\(\)\)\s*\{\s*\.dt-landing-header\s*\{[^}]*position:\s*fixed;"
                 + @"[^}]*animation:\s*dt-landing-header-to-white\b[^}]*animation-timeline:\s*scroll\(root\);"
@@ -343,7 +296,6 @@ public class LandingScreenTests
         Assert.Equal(1, SharedMarkup.Occurrences(css, "position: fixed"));
         Assert.DoesNotContain("position: sticky", css, StringComparison.Ordinal);
 
-        // Where it ends up is today's white header.
         Assert.Matches(
             @"@keyframes dt-landing-header-to-white\s*\{\s*to\s*\{[^}]*--landing-head-ink:\s*var\(--dt-ink\);"
                 + @"[^}]*background-color:\s*var\(--dt-surface-card\);",
@@ -361,7 +313,6 @@ public class LandingScreenTests
         var html = await ShellCaller.RenderAsync<HomePage>(role);
         var header = SharedMarkup.ElementWithClass(html, "header", "dt-landing-header");
 
-        // The glyph alone, as the phone artboard draws it, and named in words.
         var button = Regex.Match(
             header,
             @"<button\b[^>]*popovertarget=""dt-landing-phone-menu""[^>]*>(?<body>.*?)</button>",
@@ -373,15 +324,13 @@ public class LandingScreenTests
         Assert.Contains("<svg", button.Groups["body"].Value, StringComparison.Ordinal);
         Assert.Equal(string.Empty, SharedMarkup.TextOf(button.Groups["body"].Value));
 
-        // The three section anchors in the design's order, then the way in.
         var menu = Popover(header, "dt-landing-phone-menu");
         var links = Hrefs(menu);
 
         Assert.Equal(Sections.Select(section => "#" + section).ToArray(), links.Take(3).ToArray());
 
-        // A jump within the page is not a click outside the popover, so each section anchor closes
-        // the menu itself - or it would stay open over the section it jumped to. Decoded first: the
-        // renderer writes the handler's quotes as entities, which the browser reads back.
+        // A same-page jump is not a click outside the popover, so each anchor closes the menu itself.
+        // Decoded first: the renderer writes the handler's quotes as entities.
         var decoded = System.Net.WebUtility.HtmlDecode(menu);
 
         foreach (var section in Sections)
@@ -415,14 +364,11 @@ public class LandingScreenTests
     {
         var phone = PhoneBlock();
 
-        // Brand, language, menu: every other control leaves the row.
         Assert.Matches(@"\.dt-landing-headrow\s*\{[^}]*flex-wrap:\s*nowrap;", phone);
         Assert.Matches(
             @"\.dt-landing-sections,\s*\.dt-landing-divider,\s*\.dt-landing-account > \.btn\s*\{\s*display:\s*none;",
             phone);
 
-        // The menu buttons are the theme's, with the rest of the menus: the person's leaves the row
-        // on a phone and the phone's appears there, and is not drawn above it.
         var theme = Regex.Replace(
             WithoutComments(File.ReadAllText(Path.Combine(
                 RepositoryLayout.ProjectDirectory("DriveTrack.Web"), "Styles", "_theme.scss"))),
@@ -445,8 +391,6 @@ public class LandingScreenTests
             @"\.dt-landing-menu-button--phone\s*\{[^}]*display:\s*inline-flex;",
             themePhone.Groups["phone"].Value);
 
-        // The hero's scene and the questions' phone are not drawn; the actions take the full width;
-        // the steps' dashed line runs down through the discs.
         Assert.Matches(
             @"\.dt-landing-hero ::deep \.dt-pic-scene,\s*\.dt-landing-faq-row ::deep \.dt-pic-phonewrap\s*\{\s*display:\s*none;",
             phone);
@@ -455,7 +399,6 @@ public class LandingScreenTests
         Assert.DoesNotMatch(@"\.dt-landing-steps::before\s*\{\s*display:\s*none;", phone);
     }
 
-    /// <summary>The landing page's phone block, comments removed.</summary>
     private static string PhoneBlock()
     {
         var css = WithoutComments(SharedMarkup.ReadComponent("Pages", "HomePage.razor.css"));
@@ -463,14 +406,9 @@ public class LandingScreenTests
         return css[css.IndexOf("@media (max-width: 640.98px)", StringComparison.Ordinal)..];
     }
 
-    /// <summary>A stylesheet's rules, with its comments taken out.</summary>
     private static string WithoutComments(string css) =>
         Regex.Replace(css, @"/\*.*?\*/", " ", RegexOptions.Singleline, TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// The link to <paramref name="href"/> inside <paramref name="html"/>, asserted to carry a glyph
-    /// and localized words; returns its inner markup.
-    /// </summary>
     private static string AssertActionWithIcon(string html, string href)
     {
         var action = Regex.Match(
@@ -489,10 +427,6 @@ public class LandingScreenTests
         return body;
     }
 
-    /// <summary>
-    /// The header's language menu under one culture: the button shows the current language's code
-    /// and names itself with it in the reader's language, and of the two choices only the current one is <c>aria-current</c>.
-    /// </summary>
     private static void AssertLanguageMenuMarks(
         string header,
         string current,
@@ -513,8 +447,6 @@ public class LandingScreenTests
 
         var menu = Popover(header, "dt-landing-language-menu");
 
-        // The tick's glyph on both rows: it holds its place on the one not being read. These left
-        // Home's source count with the menu, so this is what notices one going missing.
         var choices = Regex.Matches(
             menu,
             @"<button\b[^>]*name=""culture""[^>]*>(?<body>.*?)</button>",
@@ -545,10 +477,7 @@ public class LandingScreenTests
         Assert.DoesNotContain("aria-current", choice.Value, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The header without the phone's menu, which holds the same ways in: a header-level assertion
-    /// read through this is about the controls drawn in the header row itself, and fails if those go.
-    /// </summary>
+    // Excludes the phone menu, which holds the same ways in, so assertions are about the header row itself.
     private static string WithoutPhoneMenu(string header)
     {
         var stripped = Regex.Replace(
@@ -563,7 +492,6 @@ public class LandingScreenTests
         return stripped;
     }
 
-    /// <summary>The inner markup of the popover carrying <paramref name="id"/>.</summary>
     private static string Popover(string html, string id)
     {
         var match = Regex.Match(
@@ -577,7 +505,6 @@ public class LandingScreenTests
         return match.Groups["body"].Value;
     }
 
-    /// <summary>The inner markup of the section carrying <paramref name="id"/>.</summary>
     private static string Section(string html, string id)
     {
         var match = Regex.Match(
@@ -591,14 +518,12 @@ public class LandingScreenTests
         return match.Groups["body"].Value;
     }
 
-    /// <summary>Every <c>href</c> in the markup, in order.</summary>
     private static string[] Hrefs(string html) =>
     [
         .. Regex.Matches(html, "href=\"(?<href>[^\"]*)\"", RegexOptions.None, TimeSpan.FromSeconds(5))
             .Select(match => match.Groups["href"].Value),
     ];
 
-    /// <summary>A value from the Ukrainian catalogue, which every render here is drawn in.</summary>
     private static string Catalogue(string key)
     {
         var catalogue = File.ReadAllText(Path.Combine(

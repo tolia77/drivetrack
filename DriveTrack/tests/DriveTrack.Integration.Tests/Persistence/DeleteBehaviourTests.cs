@@ -10,16 +10,7 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The declared delete behaviour of every foreign key, proved at the schema level.
-/// <para>
-/// Every delete here is raw SQL rather than <c>DbSet.Remove</c>, deliberately: EF can produce
-/// the right outcome by issuing its own statements for dependents it happens to be tracking,
-/// which would leave the test green while the declared <c>ON DELETE</c> was missing entirely.
-/// The original's "deleting a driver raises a database error" was an undeclared foreign key,
-/// not a missing <c>if</c>, so what has to be asserted is what the database does unaided.
-/// </para>
-/// </summary>
+// Deletes are raw SQL: EF could delete tracked dependents itself and hide a missing ON DELETE.
 public class DeleteBehaviourTests(PostgresFixture postgres)
 {
     [Fact]
@@ -54,7 +45,6 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
 
         await database.ExecuteAsync($"DELETE FROM drivers WHERE id = {driverId.Value}", cancellationToken);
 
-        // An unassigned delivery is legal, so the delivery survives with no driver.
         Assert.Equal(1L, await CountAsync(database, $"deliveries WHERE id = {deliveryId}", cancellationToken));
         Assert.Null(await database.ScalarAsync(
             $"SELECT driver_id FROM deliveries WHERE id = {deliveryId}", cancellationToken));
@@ -94,7 +84,6 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
 
         await database.ExecuteAsync($"DELETE FROM clients WHERE id = {clientId.Value}", cancellationToken);
 
-        // The delivery is a record of work done and outlives the account that asked for it.
         Assert.Equal(1L, await CountAsync(database, $"deliveries WHERE id = {deliveryId}", cancellationToken));
         Assert.Null(await database.ScalarAsync(
             $"SELECT client_id FROM deliveries WHERE id = {deliveryId}", cancellationToken));
@@ -120,8 +109,6 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
             driverId = driver.Id;
         }
 
-        // The block on deleting an assigned vehicle is an application rule. At
-        // the schema level the point is only that it cannot take the driver down with it.
         await database.ExecuteAsync($"DELETE FROM vehicles WHERE id = {vehicleId}", cancellationToken);
 
         Assert.Equal(1L, await CountAsync(database, $"drivers WHERE id = {driverId.Value}", cancellationToken));
@@ -184,9 +171,7 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        // Deleting a delivery removes its timeline. The append-only trigger permits this precisely
-        // because the cascade runs inside the referential-integrity trigger rather than as a
-        // statement of its own.
+        // The append-only trigger permits this because the cascade runs inside the referential-integrity trigger.
         await database.ExecuteAsync($"DELETE FROM deliveries WHERE id = {deliveryId}", cancellationToken);
 
         Assert.Equal(0L, await CountAsync(database, "timeline_entries", cancellationToken));
@@ -214,8 +199,7 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
             driverUserId = driver.UserId.Value;
         }
 
-        // These two foreign keys are the hand-written half of the migration; without them the
-        // subtype row would simply be left pointing at a user that no longer exists.
+        // These two foreign keys are hand-written in the migration.
         await database.ExecuteAsync(
             $"DELETE FROM asp_net_users WHERE id IN ({clientUserId}, {driverUserId})",
             cancellationToken);
@@ -254,8 +238,6 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
             messageId = message.Id;
         }
 
-        // Cascade would delete half a conversation to close one account; restrict would make
-        // closing it impossible. Set null leaves the line readable and unattributed.
         await database.ExecuteAsync(
             $"DELETE FROM asp_net_users WHERE id = {senderUserId}", cancellationToken);
 
@@ -298,8 +280,6 @@ public class DeleteBehaviourTests(PostgresFixture postgres)
             proofId = proof.Id;
         }
 
-        // The evidence that a delivery was completed must not disappear because the driver who
-        // captured it later left the company.
         await database.ExecuteAsync(
             $"DELETE FROM asp_net_users WHERE id = {capturerUserId}", cancellationToken);
 

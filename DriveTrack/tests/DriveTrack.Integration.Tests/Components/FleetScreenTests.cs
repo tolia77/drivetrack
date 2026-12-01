@@ -14,22 +14,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// What the two fleet screens actually render, for a dispatcher, with the capabilities stubbed.
-/// <para>
-/// A source scan cannot make these claims. "The assignment control offers only unassigned vehicles"
-/// and "every row names the vehicle its driver holds" are properties of the output, and the file
-/// contains all the same words whether they hold or not. Rendering is the only thing that can tell.
-/// </para>
-/// <para>
-/// Rendering is static — <see cref="ComponentRenderer"/> never reaches <c>OnAfterRenderAsync</c> and
-/// dispatches no events — so what is asserted is the first pass a dispatcher sees: the table, the
-/// dialogs' markup, and the choices the assignment control was built with.
-/// </para>
-/// </summary>
 public class FleetScreenTests
 {
-    /// <summary>The vehicle a driver already holds, so it must never appear among the choices.</summary>
     private const int HeldVehicleId = 5;
 
     private static readonly Regex HeaderCell = new(
@@ -42,45 +28,33 @@ public class FleetScreenTests
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The heading row: the screen's title and the action that opens an empty form.</summary>
     private static readonly Regex PageHead = new(
         @"<div\b[^>]*class=""[^""]*\bdt-page-head\b[^""]*""[^>]*>(?<body>.*?)</div>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The actions heading, which keeps its name without printing it.</summary>
     private static readonly Regex ActionsHeader = new(
         @"<th\b[^>]*class=""[^""]*\bdt-table-actions\b[^""]*""[^>]*>(?<body>.*?)</th>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// One body row, so a claim can be made about every cell in every row rather than about the
-    /// page as a whole - which a single missing label would satisfy.
-    /// </summary>
     private static readonly Regex BodyRow = new(
         @"<tr\b[^>]*class=""[^""]*\bdt-table-row\b[^""]*""[^>]*>(?<body>.*?)</tr>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>One cell of a row, so a claim can be made cell by cell rather than row by row.</summary>
     private static readonly Regex Cell = new(
         @"<td\b[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>The row's actions cell.</summary>
     private static readonly Regex ActionsCell = new(
         @"<td\b[^>]*class=""[^""]*\bdt-table-actions\b[^""]*""[^>]*>(?<body>.*?)</td>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(5));
 
-    /// <summary>
-    /// An <c>option</c> and its value. The value is optional in the pattern because the renderer
-    /// minimizes an empty attribute to a bare <c>value</c> — which is exactly the option the
-    /// "no vehicle" choice is, so a pattern that required the quotes would skip the one option this
-    /// suite most needs to see.
-    /// </summary>
+    // The value is optional: the renderer minimizes an empty attribute to a bare value, which is exactly
+    // the "no vehicle" option.
     private static readonly Regex Option = new(
         @"<option\s+value(?:=""(?<value>[^""]*)"")?[^>]*>(?<body>.*?)</option>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -89,20 +63,12 @@ public class FleetScreenTests
     [Fact]
     public async Task The_roster_shows_a_drivers_standing_and_says_nothing_where_there_is_none()
     {
-        // The driver rating on the roster. Two drivers, and the distinction the
-        // whole nullable field exists for: one has an average, the other has no reviews at all and
-        // gets the "no value" text rather than a zero - which is a rating, and the worst one the
-        // scale has.
         var html = await RenderDriversAsync();
 
-        // 4.5 under uk-UA, which uses a comma for the decimal mark. Asserted as the
-        // rendered string rather than as the number, because the formatting is half the claim.
+        // uk-UA uses a decimal comma.
         Assert.Contains(">4,5<", html, StringComparison.Ordinal);
         Assert.Contains("Немає оцінок", html, StringComparison.Ordinal);
 
-        // The band is Domain's reading of the number and the class is what that
-        // band looks like. 4.5 is favourable; the unrated driver wears neither that class nor any
-        // other band's, because the absence of a verdict is not a verdict.
         Assert.Contains("dt-rating dt-rating--favourable", html, StringComparison.Ordinal);
         Assert.Contains("dt-rating dt-rating--unrated", html, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-rating--unfavourable", html, StringComparison.Ordinal);
@@ -113,18 +79,14 @@ public class FleetScreenTests
     {
         var html = await RenderDriversAsync();
 
-        // The shared table, not a second one built beside it.
         Assert.Contains("dt-table-scroll", html, StringComparison.Ordinal);
         Assert.Contains("table-striped", html, StringComparison.Ordinal);
 
-        // Both drivers, with the account fields the browser-side search runs over.
         Assert.Contains("Шевченко", html, StringComparison.Ordinal);
         Assert.Contains("Франко", html, StringComparison.Ordinal);
         Assert.Contains("taras@drivetrack.test", html, StringComparison.Ordinal);
         Assert.Contains("ВІ123456", html, StringComparison.Ordinal);
 
-        // The one who holds a vehicle is shown holding it, and the one who holds none says so
-        // rather than rendering an empty cell.
         Assert.Contains("Рено Мастер", html, StringComparison.Ordinal);
         Assert.Contains("АА1234ВВ", html, StringComparison.Ordinal);
         Assert.Contains("Без автомобіля", html, StringComparison.Ordinal);
@@ -133,9 +95,6 @@ public class FleetScreenTests
     [Fact]
     public async Task The_assignment_control_offers_only_free_vehicles_and_an_explicit_empty_choice()
     {
-        // Only free vehicles, and unassignment, in one control. The empty option is how a
-        // dispatcher releases a vehicle, and a held vehicle among the choices would be a choice
-        // that can only be refused.
         var html = await RenderDriversAsync();
         var select = SelectBody(html, "driver-vehicle");
 
@@ -161,14 +120,11 @@ public class FleetScreenTests
     [Fact]
     public async Task The_roster_confirms_a_deletion_through_the_shared_prompt()
     {
-        // The baseline deleted on the click that asked for it. The prompt is a component so
-        // a screen cannot forget it, and this is what proves this screen did not.
         var html = await RenderDriversAsync();
 
         Assert.Contains("dt-confirm-accept", html, StringComparison.Ordinal);
         Assert.Contains("dt-confirm-cancel", html, StringComparison.Ordinal);
 
-        // The dialog is the native element with the ARIA trio written out.
         Assert.Contains("<dialog", html, StringComparison.Ordinal);
         Assert.Contains(@"aria-modal=""true""", html, StringComparison.Ordinal);
     }
@@ -190,9 +146,6 @@ public class FleetScreenTests
     [InlineData(false)]
     public async Task Every_column_heading_and_field_label_is_Ukrainian(bool drivers)
     {
-        // Translation, asserted on the rendered chrome rather than on the source: a key that
-        // resolved to its own name would read as Latin here and nowhere else. The data cells are
-        // excluded on purpose - an email address is Latin by nature and is not a translated string.
         var html = drivers ? await RenderDriversAsync() : await RenderVehiclesAsync();
 
         var texts = HeaderCell.Matches(html)
@@ -213,10 +166,6 @@ public class FleetScreenTests
     [Fact]
     public async Task The_vehicle_form_captures_the_mileage_and_the_maintenance_date()
     {
-        // A vehicle carries both. Maintenance *alerting* is out of scope, not the
-        // fields - and a field no form can set is not captured-and-unread, it is a column that
-        // stays null for good. They are on the form and deliberately not in the table: no screen
-        // reads them back.
         var html = await RenderVehiclesAsync();
 
         Assert.Contains(@"id=""vehicle-mileage""", html, StringComparison.Ordinal);
@@ -233,8 +182,6 @@ public class FleetScreenTests
     [Fact]
     public async Task The_driver_form_offers_the_name_fields_FR37_names()
     {
-        // A dispatcher may change a driver's name, so the inputs exist. The address and the
-        // password are create-only, which the rendered create form still shows.
         var html = await RenderDriversAsync();
 
         Assert.Contains(@"id=""driver-first-name""", html, StringComparison.Ordinal);
@@ -247,18 +194,13 @@ public class FleetScreenTests
     [InlineData(false, "dt-vehicle-create")]
     public async Task Each_screen_carries_a_heading_and_a_create_action(bool drivers, string hook)
     {
-        // <h1> rather than <h2>: `FocusOnNavigate Selector="h1"` in Routes.razor looks for one, and
-        // on a page without it a keyboard user keeps the focus the previous screen had.
+        // <h1>: FocusOnNavigate Selector="h1" in Routes.razor looks for one.
         var html = drivers ? await RenderDriversAsync() : await RenderVehiclesAsync();
 
         Assert.Contains("<h1", html, StringComparison.Ordinal);
 
-        // Every action carries a glyph beside its text.
         Assert.Contains("<svg", html, StringComparison.Ordinal);
 
-        // And the create action is beside the heading rather than loose in the row above the table:
-        // it is about the collection the heading names, and the search box - which narrows that
-        // same collection - is not.
         var head = PageHead.Match(html);
 
         Assert.True(head.Success, "The screen has no heading row.");
@@ -267,10 +209,6 @@ public class FleetScreenTests
 
         Assert.Contains("<h1", body, StringComparison.Ordinal);
 
-        // Found by its hook and only then asserted about by its colour. `btn btn-primary` is what
-        // a create action looks like rather than what one is, so a test that located the action by
-        // the class would go on passing the day a second primary button lands anywhere on the page
-        // - and would say nothing at all about where this one sits.
         Assert.Contains(hook, body, StringComparison.Ordinal);
         Assert.Contains("btn-primary", body, StringComparison.Ordinal);
 
@@ -285,11 +223,7 @@ public class FleetScreenTests
         string edit,
         string delete)
     {
-        // Two claims that only look like one. DtDataTable right-aligns the trailing cell through
-        // `.dt-table-row ::deep td.dt-table-actions`, so a cell that does not wear the class its
-        // own heading wears is a cell the shared rule cannot reach; and a button with no
-        // `dt-<entity>-<verb>` hook can only be found by its colour, which is what every other
-        // screen in the product stopped doing.
+        // DtDataTable right-aligns the trailing cell via `td.dt-table-actions`, so the cell must wear that class.
         var html = drivers ? await RenderDriversAsync() : await RenderVehiclesAsync();
 
         var cells = ActionsCell.Matches(html)
@@ -304,8 +238,6 @@ public class FleetScreenTests
             Assert.Contains(delete, cell, StringComparison.Ordinal);
         }
 
-        // One such cell per row. Without this a screen that rendered the pair in a plain <td> and
-        // an empty actions cell beside it would satisfy the loop above.
         Assert.Equal(SharedMarkup.Occurrences(html, "dt-table-row"), cells.Length);
     }
 
@@ -314,16 +246,7 @@ public class FleetScreenTests
     [InlineData(false, "dt-vehicle-label")]
     public async Task Every_cell_carries_its_own_name_for_the_phone_layout(bool drivers, string label)
     {
-        // Below the phone breakpoint the head is dropped rather than hidden: a table laid out as
-        // blocks is no longer a table to a screen reader - the implicit table, row and cell roles
-        // go with the `display` they came from - so a `<thead>` left in place would name columns
-        // that no longer exist to be announced under. The label inside each cell is what replaces
-        // it, and that only works if every cell has one.
-        //
-        // Cell by cell rather than by counting labels against cells across the row: two labels in
-        // one cell and none in the next is the same total and a card with an unnamed line in it.
-        // And the label is checked against the heading of the column it is in, because a label
-        // that exists and reads wrongly names the value rather than failing to name it.
+        // Below the phone breakpoint the head is dropped, so every cell needs its own label naming its column.
         var html = drivers ? await RenderDriversAsync() : await RenderVehiclesAsync();
 
         var columns = HeaderCell.Matches(html)
@@ -359,7 +282,6 @@ public class FleetScreenTests
         }
     }
 
-    /// <summary>The per-cell name span, matched by the class the screen marks it with.</summary>
     private static Regex LabelSpan(string label) => new(
         $@"<span\b[^>]*class=""[^""]*\b{Regex.Escape(label)}\b[^""]*""[^>]*>(?<body>.*?)</span>",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -370,9 +292,6 @@ public class FleetScreenTests
     [InlineData(false)]
     public async Task The_actions_column_keeps_its_name_without_printing_it(bool drivers)
     {
-        // The buttons under it say what they do, so a column name printed above them competes with
-        // them for the same width - and a column with no name at all leaves a screen reader moving
-        // by cell with one unlabelled column. Hidden, not dropped, as on the two delivery screens.
         var html = drivers ? await RenderDriversAsync() : await RenderVehiclesAsync();
 
         var actions = ActionsHeader.Match(html);
@@ -387,10 +306,6 @@ public class FleetScreenTests
     [InlineData(false)]
     public void Each_screen_is_reserved_to_the_two_roles_that_run_dispatch(bool drivers)
     {
-        // The attribute is what routes a client to /access-denied instead of into an error
-        // boundary. It is a convenience and not the decision - IAccessGuard settles
-        // that, and the API suites assert it - but nothing else pins the attribute, and its
-        // absence is invisible in a diff. Read from source, in the style ShellRoutingTests uses.
         var page = SharedMarkup.ReadComponent("Pages", drivers ? "DriversPage.razor" : "VehiclesPage.razor");
 
         Assert.Contains(
@@ -398,15 +313,6 @@ public class FleetScreenTests
             page,
             StringComparison.Ordinal);
     }
-
-    // =====================================================================================
-    // The pure function behind the roster's dialog
-    //
-    // Static rendering dispatches no events, so the edit dialog cannot be driven here. Its rule is
-    // therefore lifted out of the component and asserted directly - which is the only thing that
-    // makes it a regression rather than a comment. The two search boxes are the server's now, and
-    // are asserted against a real database in VehicleManagementTests and DriverManagementTests.
-    // =====================================================================================
 
     [Fact]
     public void The_choices_are_the_free_vehicles_when_no_driver_is_being_edited()
@@ -419,10 +325,7 @@ public class FleetScreenTests
     [Fact]
     public void The_driver_being_edited_is_still_offered_the_vehicle_they_already_hold()
     {
-        // The rule that breaks silently. A held vehicle is absent from the unassigned list, and
-        // a select whose current value is not among its options reads back as null - so a
-        // dispatcher editing only the licence number would send vehicleId: null and release the
-        // vehicle without asking for it.
+        // A select whose value is not among its options reads back as null, which would silently release the vehicle.
         var choices = Web.Components.Pages.Drivers.DriversPage.ChoicesFor(
             StubVehicleService.Free,
             StubDriverService.WithVehicle);
@@ -445,8 +348,7 @@ public class FleetScreenTests
                 .Select(choice => choice.Id)
                 .ToArray());
 
-        // A driver whose vehicle is somehow already in the unassigned list must not be offered
-        // it twice - a duplicate option is a select that cannot show which one is selected.
+        // A duplicate option is a select that cannot show which one is selected.
         var alreadyFree = StubDriverService.WithVehicle with { VehicleId = 7 };
 
         Assert.Equal(
@@ -456,10 +358,6 @@ public class FleetScreenTests
                 .Select(choice => choice.Id)
                 .ToArray());
     }
-
-    // -------------------------------------------------------------------------------------
-    // Rendering
-    // -------------------------------------------------------------------------------------
 
     internal static Task<string> RenderDriversAsync() =>
         ComponentRenderer.RenderAsync<Web.Components.Pages.Drivers.DriversPage>(
@@ -478,7 +376,6 @@ public class FleetScreenTests
         services.AddSingleton<IVehicleService>(new StubVehicleService());
     }
 
-    /// <summary>The inner HTML of the <c>select</c> with that id.</summary>
     private static string SelectBody(string html, string id)
     {
         var match = Regex.Match(
@@ -492,7 +389,6 @@ public class FleetScreenTests
         return match.Groups["body"].Value;
     }
 
-    /// <summary>A signed-in dispatcher, which is the caller both screens open for.</summary>
     private sealed class StubDispatcher : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -506,13 +402,8 @@ public class FleetScreenTests
         public ClientId? ClientId => null;
     }
 
-    /// <summary>
-    /// Two drivers: one holding <see cref="HeldVehicleId"/>, one holding none. Writes are not
-    /// exercised — static rendering dispatches no events — so they answer rather than record.
-    /// </summary>
     private sealed class StubDriverService : IDriverService
     {
-        /// <summary>A driver holding <see cref="HeldVehicleId"/>.</summary>
         internal static readonly DriverSummary WithVehicle = new(
             new DriverId(1),
             new UserId(10),
@@ -524,17 +415,11 @@ public class FleetScreenTests
             "Рено Мастер",
             "АА1234ВВ",
 
-            // A driver clients have been pleased with. Half a point, so the roster is also
-            // asserting that an average is rendered as an average rather than rounded to a star.
             Rating: 4.5,
             ReviewCount: 2,
 
-            // On duty right now. The roster does not render the flag - the assignment form
-            // does - but the record carries it, so a stub that left it out would be asserting
-            // against a shape the service cannot produce.
             OnDuty: true);
 
-        /// <summary>A driver holding nothing.</summary>
         internal static readonly DriverSummary WithoutVehicle = new(
             new DriverId(2),
             new UserId(11),
@@ -574,16 +459,11 @@ public class FleetScreenTests
         public Task DeleteAsync(DriverId id, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    /// <summary>
-    /// Three vehicles, of which one is held: the unassigned list is what the assignment control is
-    /// built from, so it deliberately answers a strict subset of the fleet.
-    /// </summary>
     private sealed class StubVehicleService : IVehicleService
     {
         private static readonly VehicleSummary Held =
             new(HeldVehicleId, "Рено Мастер", "АА1234ВВ", 1200m, 42_000, new DateOnly(2026, 12, 1));
 
-        /// <summary>The vehicles no driver holds, which is what the assignment control is built from.</summary>
         internal static readonly VehicleSummary[] Free =
         [
             new(7, "Форд Транзіт", "ВС5678ЕЕ", 900m, 12_500, null),

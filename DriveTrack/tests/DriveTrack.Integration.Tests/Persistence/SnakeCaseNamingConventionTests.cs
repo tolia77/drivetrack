@@ -5,12 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The naming policy every entity inherits (tables plural snake_case). The model AppDbContext ships
-/// today is empty, so nothing else in the suite would notice if the policy stopped working; this
-/// builds a model with a PascalCase entity and asserts the names it actually produces. No database
-/// is involved — building a model does not open a connection.
-/// </summary>
+// Builds a model with a PascalCase probe entity and checks the names produced. No database needed.
 public class SnakeCaseNamingConventionTests
 {
     private static readonly IModel Model = BuildModel();
@@ -26,7 +21,6 @@ public class SnakeCaseNamingConventionTests
     }
 
     [Theory]
-    // Plain PascalCase.
     [InlineData(nameof(DeliveryProofRecord.DeliveryId), "delivery_id")]
     // An acronym must not become one underscore per letter.
     [InlineData(nameof(DeliveryProofRecord.ProofURL), "proof_url")]
@@ -74,20 +68,15 @@ public class SnakeCaseNamingConventionTests
 
         using var context = new NamingProbeDbContext(options);
 
-        // The design-time model is the one migrations are generated from, and the only one
-        // that carries check constraints.
+        // The design-time model is the one migrations come from, and the only one with check constraints.
         return context.GetService<IDesignTimeModel>().Model;
     }
 
-    /// <summary>
-    /// Derives from the shipped <see cref="AppDbContext"/> and adds only a probe entity, so the
-    /// policy under test is the one AppDbContext itself registers. Registering the convention
-    /// here instead would leave this suite green after AppDbContext stopped registering it.
-    /// </summary>
+    // Derives from AppDbContext so the convention under test is the one AppDbContext registers.
     private sealed class NamingProbeDbContext(DbContextOptions<AppDbContext> options)
         : AppDbContext(options)
     {
-        // Present so the table name is pluralised the way a real entity's DbSet does it.
+        // Present so the table name is pluralised the way a real DbSet's is.
         public DbSet<DeliveryProofRecord> DeliveryProofRecords => Set<DeliveryProofRecord>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

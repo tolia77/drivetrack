@@ -10,27 +10,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DriveTrack.Integration.Tests.Architecture;
 
-/// <summary>
-/// The persistence contract - a per-operation unit of work, and repositories that return
-/// materialized results - asserted from metadata and source text rather
-/// than from a database — these are rules about shape, and a rule about shape that is only
-/// checked by reading the diff is a rule that lasts until the first hurried afternoon.
-/// </summary>
 public class PersistenceContractTests
 {
     private const string ValidConnectionString =
         "Host=localhost;Port=5432;Database=drivetrack;Username=drivetrack;Password=irrelevant";
 
-    /// <summary>
-    /// The one file outside <c>Persistence/</c> that may name <c>AppDbContext</c>: Infrastructure's
-    /// single composition surface, which the layering makes the only place permitted to register
-    /// it. Matched on the full path under <c>src/</c>, not on the bare file name - a
-    /// <c>DriveTrack.Web/DependencyInjection.cs</c> is precisely what this test exists to catch,
-    /// and a name-only match would wave it through.
-    /// </summary>
+    // Matched on the full path, so a same-named file in another project is still caught.
     private const string CompositionSurface = "DriveTrack.Infrastructure/DependencyInjection.cs";
 
-    /// <summary>Where the context lives. Same reasoning: the whole path, not any segment.</summary>
     private const string PersistenceFolder = "DriveTrack.Infrastructure/Persistence/";
 
     private static readonly Type[] Abstractions =
@@ -44,15 +31,13 @@ public class PersistenceContractTests
     [Fact]
     public void There_is_an_abstraction_surface_to_assert_against()
     {
-        // Guards every other test in this class: an empty set makes them all vacuously true.
+        // An empty set would make every other test here vacuously true.
         Assert.NotEmpty(Abstractions);
     }
 
     [Fact]
     public void No_abstraction_returns_an_IQueryable()
     {
-        // An IQueryable crossing this boundary carries a live context with it, and from
-        // then on "which layer owns this query" is a per-screen judgement call.
         var offenders = Abstractions
             .SelectMany(type => type.GetMethods())
             .Where(method => IsQueryable(method.ReturnType))
@@ -65,9 +50,6 @@ public class PersistenceContractTests
     [Fact]
     public void No_abstraction_returns_a_lazy_sequence()
     {
-        // The other half of materialized results: IAsyncEnumerable streams over an open reader, so
-        // a result that "survives disposal" would depend on the caller having enumerated it in
-        // time.
         var offenders = Abstractions
             .SelectMany(type => type.GetMethods())
             .Where(method => IsAsyncEnumerable(method.ReturnType))
@@ -94,8 +76,6 @@ public class PersistenceContractTests
     [Fact]
     public void Timeline_repository_exposes_no_way_to_change_an_entry()
     {
-        // The append-only timeline is enforced by the absence of the method as much as by the
-        // trigger: a path that does not exist cannot be taken by mistake.
         var offenders = typeof(ITimelineEntryRepository)
             .GetMembers()
             .Where(member => member.Name.Contains("Update", StringComparison.OrdinalIgnoreCase)
@@ -121,15 +101,12 @@ public class PersistenceContractTests
             services,
             descriptor => descriptor.ServiceType == typeof(IDbContextFactory<AppDbContext>));
 
-        // The unit-of-work scope is reachable, so nothing has a reason to want the context itself.
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IUnitOfWorkFactory));
     }
 
     [Fact]
     public void The_container_registers_the_clock()
     {
-        // DateTime.UtcNow is untestable and database default timestamps are worse, so the
-        // clock has to be resolvable before anything can be asked to use it.
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddInfrastructure(BuildConfiguration(), new TestHostEnvironment());
@@ -158,9 +135,7 @@ public class PersistenceContractTests
     [Fact]
     public void No_source_file_reads_the_ambient_clock()
     {
-        // The injected clock's other half. The registration above only proves the clock is
-        // resolvable; this proves nothing bypasses it. Comment lines are skipped so the prose
-        // explaining the rule is not mistaken for a breach of it.
+        // Comment lines are skipped so prose explaining the rule is not flagged.
         var root = RepositoryLayout.Source.FullName;
 
         var offenders = Directory
@@ -189,12 +164,7 @@ public class PersistenceContractTests
             && (type.GetGenericTypeDefinition() == typeof(Task<>)
                 || type.GetGenericTypeDefinition() == typeof(ValueTask<>)));
 
-    /// <summary>
-    /// True when a line of source reads the clock directly rather than through the injected
-    /// <see cref="TimeProvider"/>. <c>DateTimeOffset</c> is included alongside <c>DateTime</c>
-    /// because every stored timestamp is a <c>DateTimeOffset</c>, so that is the shape an
-    /// ambient read would actually take here.
-    /// </summary>
+    // DateTimeOffset is checked too, since every stored timestamp is one.
     private static bool ReadsTheAmbientClock(string line)
     {
         var code = line.TrimStart();
@@ -210,7 +180,6 @@ public class PersistenceContractTests
             || code.Contains("DateTimeOffset.Now", StringComparison.Ordinal);
     }
 
-    /// <summary>Path under <c>src/</c>, with forward slashes so the comparisons above read the same on any host.</summary>
     private static string RelativePath(string path, string root) =>
         Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
 
@@ -229,10 +198,7 @@ public class PersistenceContractTests
             .AddInMemoryCollection(WithConnectionString(ValidConnectionString))
             .Build();
 
-    /// <summary>
-    /// The full set AddInfrastructure needs. It aborts startup on a missing JWT signing key as well
-    /// as a missing connection string, so a registration test has to supply both.
-    /// </summary>
+    // AddInfrastructure also aborts startup without a JWT signing key.
     private static Dictionary<string, string?> WithConnectionString(string connectionString)
     {
         var values = TestConfiguration.Defaults();

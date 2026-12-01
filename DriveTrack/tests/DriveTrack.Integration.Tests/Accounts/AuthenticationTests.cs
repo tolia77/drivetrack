@@ -25,16 +25,6 @@ using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The register, sign-in and profile rows of the I/O matrix, over HTTP, against the real
-/// <c>Program.cs</c> pipeline with the real cookie and JWT schemes.
-/// <para>
-/// The scheme selection is the part that cannot be asserted anywhere else: "cookie off
-/// <c>/api</c>, bearer on <c>/api/*</c>" is a property of the composition root, and a test that
-/// registered its own handlers would be asserting against a replica of the decision rather than
-/// the decision.
-/// </para>
-/// </summary>
 public class AuthenticationTests(PostgresFixture postgres)
 {
     private const string Password = "Passw0rd-Test";
@@ -59,16 +49,13 @@ public class AuthenticationTests(PostgresFixture postgres)
 
         Assert.Equal(email, session.GetProperty("email").GetString());
 
-        // The role crosses the wire as its member name, never as an ordinal.
         Assert.Equal("Client", session.GetProperty("role").GetString());
         Assert.False(string.IsNullOrWhiteSpace(session.GetProperty("accessToken").GetString()));
 
-        // The typed id is a compile-time device, not a wire shape.
         var userId = session.GetProperty("userId").GetInt32();
 
         Assert.True(userId > 0);
 
-        // One user, one role row, one client row - and the password nowhere in plaintext.
         Assert.Equal(1L, await CountAsync(factory, "asp_net_users", $"normalized_email = '{email.ToUpperInvariant()}'", cancellationToken));
         Assert.Equal(1L, await CountAsync(factory, "asp_net_user_roles", $"user_id = {userId}", cancellationToken));
         Assert.Equal(1L, await CountAsync(factory, "clients", $"user_id = {userId}", cancellationToken));
@@ -76,8 +63,6 @@ public class AuthenticationTests(PostgresFixture postgres)
             0L,
             await CountAsync(factory, "asp_net_users", $"id = {userId} AND password_hash LIKE '%{Password}%'", cancellationToken));
 
-        // The token carries the client row's own key, which registration only learns from its
-        // commit. Tied to the row rather than merely present, as the sign-in version below is.
         var token = new JsonWebToken(session.GetProperty("accessToken").GetString());
         var clientId = token.Claims.FirstOrDefault(claim => claim.Type == DriveTrackClaimTypes.ClientId)?.Value;
 
@@ -86,15 +71,12 @@ public class AuthenticationTests(PostgresFixture postgres)
             1L,
             await CountAsync(factory, "clients", $"user_id = {userId} AND id = {int.Parse(clientId, CultureInfo.InvariantCulture)}", cancellationToken));
 
-        // The security stamp the cookie carries is server-side state and never part of the reply.
         Assert.False(session.TryGetProperty("securityStamp", out _));
     }
 
     [Fact]
     public async Task A_padded_registration_is_accepted_and_stored_trimmed()
     {
-        // Trimmed before it is validated: judged raw, the padded phone number fails the E.164 rule
-        // and the whole registration is refused for whitespace the column would never have held.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -136,8 +118,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_password_longer_than_any_account_can_hold_is_answered_as_invalid_credentials()
     {
-        // No stored password can exceed the ceiling, so an over-long one is a wrong password - the
-        // same 401 a wrong one gets, refused before the hasher is asked to do anything with it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -161,8 +141,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_issued_token_names_the_configured_issuer_and_audience_and_is_accepted()
     {
-        // The test host configures two different values, so a token signed with one in the other's
-        // place - or validated against the wrong one - cannot pass by the two being equal.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -227,12 +205,10 @@ public class AuthenticationTests(PostgresFixture postgres)
 
         Assert.Equal(nameof(ErrorCode.COMMON_VALIDATION_FAILED), error.GetProperty("code").GetString());
 
-        // The key is the name the caller sent, so a form can attach the message to the input.
         var message = error.GetProperty("fields").GetProperty("phoneNumber")[0].GetString();
 
         Assert.False(string.IsNullOrWhiteSpace(message));
 
-        // What arrives is the Ukrainian sentence, not the code the validator named.
         Assert.DoesNotContain(nameof(ErrorCode.AUTH_PHONE_NUMBER_INVALID), message, StringComparison.Ordinal);
     }
 
@@ -262,8 +238,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
 
-        // Present, so the validator is satisfied, and below Identity's policy, so the store refuses
-        // it - the row that proves both halves answer with the same code.
         using var response = await client.PostAsJsonAsync(
             new Uri("/api/auth/register", UriKind.Relative),
             Payload(UniqueEmail(), password: "abc", passwordConfirmation: "abc"),
@@ -281,8 +255,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [InlineData(false)]
     public async Task An_unknown_email_and_a_wrong_password_are_indistinguishable(bool registerFirst)
     {
-        // The whole point: an attacker must not be able to tell an account that exists from one that
-        // does not, so both raise AUTH_INVALID_CREDENTIALS and both answer 401.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -326,7 +298,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.Equal(userId, profile.GetProperty("userId").GetInt32());
         Assert.Equal("Client", profile.GetProperty("role").GetString());
 
-        // The licence number is a driver's field, so a client's profile carries null.
         Assert.Equal(JsonValueKind.Null, profile.GetProperty("licenseNumber").ValueKind);
     }
 
@@ -360,8 +331,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_seeded_admin_reads_any_profile()
     {
-        // The admin override, end to end: the admin holds one role row like everybody else and
-        // passes the check by rule inside the guard.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -400,8 +369,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_cookie_presented_to_the_api_is_not_credentials()
     {
-        // The path selector forwards /api/* to the JWT handler only, so the cookie is never even
-        // looked at. A per-endpoint attribute could not make that guarantee.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -427,9 +394,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_bearer_token_presented_off_the_api_is_treated_as_anonymous()
     {
-        // The other half of the selector. A protected page reached with a bearer token and no cookie
-        // is an anonymous browser as far as the cookie handler is concerned, and gets the redirect a
-        // browser expects rather than a JSON envelope.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -451,9 +415,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_sign_in_form_issues_the_cookie_and_lands_on_the_roles_route()
     {
-        // The role's landing screen, through the adapter that actually decides it. A circuit cannot
-        // write Set-Cookie, so this page renders statically and its POST is the only path that
-        // issues a session.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -469,8 +430,7 @@ public class AuthenticationTests(PostgresFixture postgres)
 
         Assert.NotNull(result.SessionCookie);
 
-        // The redirect is absolute - NavigationManager resolves the route against the base URI - so
-        // the assertion is about the route, not about the host the test server happened to use.
+        // The redirect is absolute, so only the route is asserted.
         Assert.EndsWith(
             LandingRoute.For(UserRole.Client),
             result.Location ?? string.Empty,
@@ -480,9 +440,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_sign_in_form_re_renders_the_localized_refusal_and_issues_no_cookie()
     {
-        // The failure half of the same form. The message is resolved through the catalogue rather
-        // than typed in, so this asserts "the user is told, in Ukrainian, what the REST adapter would
-        // have said" instead of pinning a sentence that a translation pass would break.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -507,17 +464,13 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.False(string.IsNullOrWhiteSpace(expected));
         Assert.Contains(expected, WebUtility.HtmlDecode(result.Body), StringComparison.Ordinal);
 
-        // InputText renders value="@CurrentValueAsString", so a model that still held the password
-        // would write it into the refusal's HTML - into the page cache, the proxy log and view
-        // source. The field comes back empty instead.
+        // InputText echoes the model's value, so a retained password would be written into the page.
         Assert.DoesNotContain("Wrong-Passw0rd", result.Body, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task The_register_form_issues_the_cookie_and_lands_on_the_roles_route()
     {
-        // Registration through the screen rather than the endpoint: it signs the new client in on
-        // the spot, and the cookie half of that is the part the JSON tests never touch.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
 
@@ -560,8 +513,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_cookie_the_form_issues_authenticates_a_protected_page()
     {
-        // Without this the entire cookie half could stop authenticating and the suite would stay
-        // green: every other cookie assertion is about a cookie being refused somewhere.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var api = factory.CreateClient();
@@ -588,7 +539,6 @@ public class AuthenticationTests(PostgresFixture postgres)
 
         Assert.Equal(HttpStatusCode.OK, authenticated.StatusCode);
 
-        // The same request without it, so the 200 above is the cookie's doing and not the page's.
         using var anonymous = await client.GetAsync(new Uri("/profile", UriKind.Relative), cancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
@@ -601,8 +551,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task Signing_out_clears_the_session_cookie_and_leaves_the_browser_anonymous()
     {
-        // Sign-out. The cookie is stateless, so what sign-out can promise is that the browser stops
-        // holding one - this drives the flow the way a browser would, cookie jar and all.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -617,9 +565,7 @@ public class AuthenticationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
         }
 
-        // Sign in on this client so its cookie jar holds the session, then read a statically
-        // rendered page back for the sign-out form's antiforgery token - which is bound to the
-        // signed-in identity, so it has to be fetched after signing in, not before.
+        // The antiforgery token is bound to the signed-in identity, so it is fetched after signing in.
         using (var page = await client.GetAsync(new Uri("/sign-in", UriKind.Relative), cancellationToken))
         {
             Assert.Equal(HttpStatusCode.OK, page.StatusCode);
@@ -685,8 +631,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task Signing_out_without_the_antiforgery_token_is_refused()
     {
-        // The endpoint binds no form value, so UseAntiforgery does not cover it on its own. Without
-        // the explicit validation any cross-site form could sign a user out.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -703,9 +647,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_expired_bearer_token_is_refused_with_the_envelope()
     {
-        // The injected clock is why the issuer takes a TimeProvider at all: back-date the host's
-        // clock and the token it signs is already past its expiry against the clock the handler
-        // validates with, so the configured lifetime is exercised without waiting an hour for it.
         var cancellationToken = TestContext.Current.CancellationToken;
         var clock = new FixedTimeProvider(DateTimeOffset.UtcNow.AddHours(-2));
 
@@ -733,9 +674,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task Both_schemes_issue_the_same_claims_and_read_back_as_the_same_caller()
     {
-        // The two schemes are written in different layers - the cookie here, the token in
-        // Infrastructure - and nothing else compares them. A claim dropped or misspelled on either
-        // side would leave that half's callers anonymous with every other test still green.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
 
@@ -758,7 +696,6 @@ public class AuthenticationTests(PostgresFixture postgres)
             account.DriverId,
             account.ClientId);
 
-        // The cookie half, read back through the adapter that answers ICurrentUser.
         var principal = ClaimsFactory.Build(session);
         var context = new DefaultHttpContext { User = principal };
         var caller = new CurrentUser(
@@ -771,10 +708,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.Equal(account.ClientId, caller.ClientId);
         Assert.Null(caller.DriverId);
 
-        // The circuit half of the same adapter. An interactive screen has no HttpContext at all -
-        // the request that opened the circuit finished long ago - so the caller can only come from
-        // the AuthenticationStateProvider. The assertions above never reach that fallback, so
-        // without these the whole interactive half could stop authenticating with the suite green.
         var circuitServices = new ServiceCollection();
 
         circuitServices.AddSingleton<AuthenticationStateProvider>(
@@ -790,7 +723,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.Equal(account.ClientId, circuitCaller.ClientId);
         Assert.Null(circuitCaller.DriverId);
 
-        // The bearer half, decoded from the token the registered issuer signs for the same account.
         var issued = factory.Services.GetRequiredService<IAccessTokenIssuer>().Issue(account);
         var token = new JsonWebToken(issued);
 
@@ -808,7 +740,6 @@ public class AuthenticationTests(PostgresFixture postgres)
                 token.Claims.FirstOrDefault(claim => claim.Type == claimType)?.Value);
         }
 
-        // Absent on both sides, for the same reason: this account is not a driver.
         Assert.DoesNotContain(token.Claims, claim => claim.Type == DriveTrackClaimTypes.DriverId);
         Assert.Null(principal.FindFirst(DriveTrackClaimTypes.DriverId));
     }
@@ -816,8 +747,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public void A_role_with_no_landing_screen_is_a_failure_not_a_default()
     {
-        // The landing map is total for the same reason the status map is: a fifth role added
-        // without a screen must fail loudly rather than quietly sending someone to the home page.
         Assert.Throws<ArgumentOutOfRangeException>(() => LandingRoute.For((UserRole)99));
     }
 
@@ -828,18 +757,12 @@ public class AuthenticationTests(PostgresFixture postgres)
     [InlineData(UserRole.Client, "/profile")]
     public void Each_role_lands_on_its_own_first_screen(UserRole role, string expected)
     {
-        // The landing screen, row by row. The two roles that run dispatch land on the day at a
-        // glance; a driver and a client keep their profile until they have a dashboard of their
-        // own.
         Assert.Equal(expected, LandingRoute.For(role));
     }
 
     [Fact]
     public async Task The_shell_offers_sign_out_when_signed_in_and_the_anonymous_entry_points_otherwise()
     {
-        // The nav is the only user-reachable path to POST /sign-out, and the sign-out flow
-        // test builds its own request rather than following a link - so the control could be dropped,
-        // or the two AuthorizeView arms swapped, with every other assertion in this file still green.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -848,8 +771,6 @@ public class AuthenticationTests(PostgresFixture postgres)
             HandleCookies = false,
         });
 
-        // /access-denied rather than /sign-in: the sign-in screen stands outside the shell, and this
-        // is the statically rendered page a visitor can read the navigation off.
         using (var anonymous = await client.GetAsync(new Uri("/access-denied", UriKind.Relative), cancellationToken))
         {
             var html = await anonymous.Content.ReadAsStringAsync(cancellationToken);
@@ -880,8 +801,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_signed_in_visitor_opening_sign_in_is_shown_the_form_in_its_frame_and_the_brand_leads_home()
     {
-        // No redirect, and no sidebar either: the brand is the way on, to the landing page that
-        // offers this caller their way in and their sign-out.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -917,10 +836,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_token_a_sign_in_issues_carries_the_callers_subtype_id()
     {
-        // The matrix's sign-in row promises the subtype id in the token. Registration builds its
-        // session from the client row it has just written; sign-in rebuilds it through MapAsync,
-        // which reads the row back - a different path, and until now only registration's token
-        // ever reached HTTP with a subtype id on it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -951,8 +866,6 @@ public class AuthenticationTests(PostgresFixture postgres)
 
         Assert.False(string.IsNullOrEmpty(clientId));
 
-        // Tied to the row rather than merely present: a claim carrying the user id, or any other
-        // number, would satisfy a presence check and be wrong in exactly the way that matters.
         Assert.Equal(
             1L,
             await CountAsync(factory, "clients", $"user_id = {userId} AND id = {int.Parse(clientId, CultureInfo.InvariantCulture)}", cancellationToken));
@@ -963,7 +876,6 @@ public class AuthenticationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_landing_page_is_anonymous()
     {
-        // The landing page: the one screen a visitor with no account can reach.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await CreateAsync(cancellationToken);
         using var client = factory.CreateClient();
@@ -973,10 +885,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    /// <summary>
-    /// A host whose default scheme is the production path selector, not the probe. Every assertion
-    /// in this file is about the real cookie and JWT handlers, so opting out is the whole point.
-    /// </summary>
     private Task<ApiFactory> CreateAsync(CancellationToken cancellationToken) =>
         ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken, useProbeAuthentication: false);
 
@@ -1040,10 +948,6 @@ public class AuthenticationTests(PostgresFixture postgres)
             .GetString()!;
     }
 
-    /// <summary>
-    /// Signs in through the Blazor form and returns the <c>Set-Cookie</c> value, so the cookie under
-    /// test is the one the production sign-in path actually issues.
-    /// </summary>
     private static async Task<string> SignInWithCookieAsync(
         ApiFactory factory,
         string email,
@@ -1059,11 +963,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         return result.SessionCookie.Split(';')[0];
     }
 
-    /// <summary>
-    /// Drives a real statically rendered Blazor form: fetch the page for its antiforgery token, post
-    /// the fields back, and report what came out. These forms are the production cookie path, so
-    /// both their success and their refusal are asserted through them rather than through a replica.
-    /// </summary>
     private static Task<FormResult> PostSignInFormAsync(
         ApiFactory factory,
         string email,
@@ -1080,11 +979,7 @@ public class AuthenticationTests(PostgresFixture postgres)
             },
             cancellationToken);
 
-    /// <summary>
-    /// Posts the register form. The field names are the ones the page renders, which are derived
-    /// from the binding expression - a mismatch between them and the model property binds nothing
-    /// and refuses every post, so spelling them out here is part of what is under test.
-    /// </summary>
+    // The field names must match what the page derives from its binding expressions, or nothing binds.
     private static Task<FormResult> PostRegisterFormAsync(
         ApiFactory factory,
         string email,
@@ -1153,8 +1048,7 @@ public class AuthenticationTests(PostgresFixture postgres)
             ? cookies.FirstOrDefault(value => value.StartsWith("drivetrack.session=", StringComparison.Ordinal))
             : null;
 
-        // Read the body before the client goes out of scope, so the caller is asserting against a
-        // string rather than against a stream whose server has been disposed.
+        // Read before the client is disposed.
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
         return new FormResult(
@@ -1164,7 +1058,6 @@ public class AuthenticationTests(PostgresFixture postgres)
             body);
     }
 
-    /// <summary>What the sign-in form answered: the status, the session cookie and redirect if one was issued, and the rendered page.</summary>
     private sealed record FormResult(
         HttpStatusCode Status,
         string? SessionCookie,
@@ -1207,10 +1100,6 @@ public class AuthenticationTests(PostgresFixture postgres)
         Assert.False(string.IsNullOrWhiteSpace(envelope.GetProperty("error").GetProperty("message").GetString()));
     }
 
-    /// <summary>
-    /// An already-resolved authentication state, the shape the server's circuit provider hands out:
-    /// the state is set when the circuit is created, so the task is complete before anything reads it.
-    /// </summary>
     private sealed class StubAuthenticationStateProvider(ClaimsPrincipal principal)
         : AuthenticationStateProvider
     {

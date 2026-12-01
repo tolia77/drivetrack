@@ -4,17 +4,6 @@ using DriveTrack.Web.Api.Json;
 
 namespace DriveTrack.Integration.Tests.Api;
 
-/// <summary>
-/// The three wire cases of an update field (absent, null, value), asserted on the converter
-/// itself rather than through a request.
-/// <para>
-/// The HTTP suites prove the distinction end to end, but they need Postgres and a whole pipeline to
-/// do it, and they only ever send <c>Optional&lt;string?&gt;</c>. The two arms that carry the rule -
-/// <c>HandleNull</c>, without which an explicit null short-circuits into absent, and the absent
-/// write - are cheap to state directly, and stating them here is what stops the next change that
-/// touches this factory from finding out over a container.
-/// </para>
-/// </summary>
 public class OptionalJsonConverterTests
 {
     private static readonly JsonSerializerOptions Options = Build();
@@ -22,9 +11,6 @@ public class OptionalJsonConverterTests
     [Fact]
     public void A_property_the_payload_omits_is_absent()
     {
-        // Not the converter's doing: System.Text.Json passes default for a parameter nothing
-        // mentioned, and default(Optional<T>) is absent. Asserted all the same, because that is the
-        // reason Absent is the default value rather than a flag somebody has to set.
         var body = JsonSerializer.Deserialize<Payload>("""{"other":"x"}""", Options)!;
 
         Assert.False(body.Field.HasValue);
@@ -62,9 +48,7 @@ public class OptionalJsonConverterTests
     [Fact]
     public void Writing_an_absent_value_emits_null_rather_than_throwing()
     {
-        // No response in this contract carries an Optional, so this arm exists to be harmless
-        // rather than to be depended on - and "harmless" means it does not touch Value, which
-        // throws on an absent one by design.
+        // Must not touch Value, which throws when absent.
         var json = JsonSerializer.Serialize(new Payload(Optional<string?>.Absent, "x"), Options);
 
         Assert.Contains("\"field\":null", json, StringComparison.Ordinal);

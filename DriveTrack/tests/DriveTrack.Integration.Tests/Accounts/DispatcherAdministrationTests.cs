@@ -11,16 +11,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The dispatcher administration rows of the I/O matrix, over HTTP, against the real pipeline and
-/// the real JWT scheme.
-/// <para>
-/// Two of these are the headline claims. Creating a dispatcher is the first thing in the system
-/// that can, so "the account signs in and holds role Dispatcher" is the only proof that dispatcher
-/// creation works; and an edit with no password in the body has to leave the existing one working,
-/// which is what <c>Optional&lt;T&gt;</c> exists for.
-/// </para>
-/// </summary>
 public class DispatcherAdministrationTests(PostgresFixture postgres)
 {
     [Fact]
@@ -56,7 +46,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
 
             userId = account.GetProperty("userId").GetInt32();
 
-            // 201 names the new resource: the envelope filter must not drop CreatedResult's Location.
             Assert.NotNull(response.Headers.Location);
             Assert.Equal(
                 "/api/dispatchers/" + userId.ToString(CultureInfo.InvariantCulture),
@@ -66,7 +55,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal(email, account.GetProperty("email").GetString());
         }
 
-        // The account exists, holds exactly one role row, and it is the right one.
         using (var session = await AdministrationApi.SendAsync(
             client,
             HttpMethod.Post,
@@ -77,7 +65,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
         {
             Assert.Equal(HttpStatusCode.OK, session.StatusCode);
 
-            // The role crosses the wire as its member name.
             Assert.Equal(
                 nameof(UserRole.Dispatcher),
                 (await AdministrationApi.ReadAsync(session, cancellationToken))
@@ -87,13 +74,11 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory, "asp_net_user_roles", $"user_id = {userId}", cancellationToken));
 
-        // No subtype table, so nothing beyond the user and its role row was written.
         Assert.Equal(0L, await AdministrationApi.CountAsync(
             factory, "clients", $"user_id = {userId}", cancellationToken));
         Assert.Equal(0L, await AdministrationApi.CountAsync(
             factory, "drivers", $"user_id = {userId}", cancellationToken));
 
-        // Only the hash landed.
         Assert.Equal(0L, await AdministrationApi.CountAsync(
             factory,
             "asp_net_users",
@@ -110,7 +95,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
 
         var admin = await AdministrationApi.AdminTokenAsync(client, cancellationToken);
 
-        // A client's address, not another dispatcher's: one account per address across every role.
         var taken = await AdministrationApi.RegisterClientAsync(client, cancellationToken);
 
         using var response = await AdministrationApi.SendAsync(
@@ -141,8 +125,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_edit_that_omits_the_password_leaves_the_existing_one_signing_in()
     {
-        // The row dispatcher editing turns on: the absent case has to be a type, because the
-        // alternative is a magic empty string every caller has to remember.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -163,7 +145,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal("Богдан", account.GetProperty("firstName").GetString());
             Assert.Equal("Ковальчук", account.GetProperty("lastName").GetString());
 
-            // The address is set at creation only: changing it is the self-service route's job.
             Assert.Equal(subject.Email, account.GetProperty("email").GetString());
         }
 
@@ -212,7 +193,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         }
 
-        // One unit of work, so the name in the same body did not land either.
         using var read = await AdministrationApi.SendAsync(
             client, HttpMethod.Get, Route(subject.UserId), admin, body: null, cancellationToken);
 
@@ -228,8 +208,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_dispatcher_surface_answers_every_other_kind_of_user_as_absent()
     {
-        // The row that keeps this surface from being a general account editor: an admin's id, a
-        // driver's id and an id nobody holds all answer the same 404.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -259,7 +237,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
         }
 
-        // None of them was renamed or removed on the way past.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory, "asp_net_users", $"id = {adminUserId}", cancellationToken));
         Assert.Equal(1L, await AdministrationApi.CountAsync(
@@ -271,9 +248,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task Deleting_a_dispatcher_leaves_the_history_they_touched_unattributed()
     {
-        // The actor delete rule (set null), over the wire: not restrict - which would make anyone
-        // who has ever acted permanently undeletable, the exact defect this rewrite exists to fix -
-        // and not cascade, which would erase the history to close an account.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -304,8 +278,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
         Assert.Equal(0L, await AdministrationApi.CountAsync(
             factory, "asp_net_users", $"id = {subject.UserId}", cancellationToken));
 
-        // The entry survives, with a null actor and the snapshotted name still readable - which is
-        // why the snapshot columns exist.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory,
             "timeline_entries",
@@ -359,7 +331,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.Forbidden, delete.StatusCode);
         }
 
-        // A dispatcher refused their own roster is still there afterwards.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory, "asp_net_users", $"id = {dispatcher.UserId}", cancellationToken));
 
@@ -399,22 +370,15 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
         Assert.Contains(first.UserId, ids);
         Assert.Contains(second.UserId, ids);
 
-        // The list is a join on the role rows, not "every user": an admin and a client are not
-        // dispatchers and must not appear.
         Assert.DoesNotContain(adminUserId, ids);
         Assert.DoesNotContain(outsider.UserId, ids);
     }
 
+    // Both Identity writes meet at one commit; UpdateNameAsync via UserManager.UpdateAsync would invent a
+    // concurrency stamp, match no row and answer 409.
     [Fact]
     public async Task An_edit_that_changes_the_name_and_the_password_together_commits_both()
     {
-        // The operation EfUserAccountRepository.UpdateNameAsync is hand-written to make possible,
-        // and the one no other case here reaches. Every other body changes a name or a password;
-        // the weak-password row sends both but Identity refuses before the commit, so the two
-        // staged Identity writes never meet at CommitAsync. If UpdateNameAsync went through
-        // UserManager.UpdateAsync - the obvious implementation - this body alone would build a
-        // WHERE clause on a concurrency stamp it invented, match no row, and answer 409 for a row
-        // nobody else touched.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -434,8 +398,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
-        // Read back rather than trusted from the response: the response is built in memory, and the
-        // claim here is about what the single commit wrote.
         using (var read = await AdministrationApi.SendAsync(
             client, HttpMethod.Get, Route(subject.UserId), admin, body: null, cancellationToken))
         {
@@ -455,10 +417,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_weak_password_at_creation_is_refused_and_opens_no_account()
     {
-        // Creation reaches Identity through CreateAsync, which is a different call path from the
-        // edit's AddPasswordAsync. The policy has to be the same one, and the refusal has to leave
-        // no half-made account behind - a user row with no role row would be exactly the broken
-        // invariant MapAsync reports as a defect.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -487,10 +445,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task Padding_around_a_submitted_name_is_trimmed_before_it_is_stored()
     {
-        // The trim happens as the value is merged, not after it is validated, so what the validator
-        // judged and what the column holds are the same string. Nothing else in this suite submits
-        // a padded value, so without this the trim could be deleted or moved after validation and
-        // every other assertion would still pass.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -498,8 +452,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
         var admin = await AdministrationApi.AdminTokenAsync(client, cancellationToken);
         var subject = await AdministrationApi.CreateDispatcherAsync(client, admin, cancellationToken);
 
-        // Creation trims through a different path from the edit - the command is rewritten before
-        // the validator sees it rather than merged onto a loaded row - so both are asserted.
         using (var created = await AdministrationApi.SendAsync(
             client,
             HttpMethod.Post,
@@ -542,11 +494,6 @@ public class DispatcherAdministrationTests(PostgresFixture postgres)
     private static string Route(int userId) =>
         "/api/dispatchers/" + userId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>
-    /// A driver, written through the real ports rather than through the driver endpoint. The
-    /// account has to be a genuine one, with a role row, or the not-found assertion
-    /// above would pass for the wrong reason.
-    /// </summary>
     private static async Task<int> CreateDriverAsync(
         ApiFactory factory,
         CancellationToken cancellationToken)

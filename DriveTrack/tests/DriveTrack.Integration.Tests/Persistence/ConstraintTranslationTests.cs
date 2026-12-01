@@ -10,27 +10,15 @@ using ValidationException = DriveTrack.Application.Common.Errors.ValidationExcep
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The constraint-violation translation, driven through <c>IUnitOfWork.CommitAsync</c> against a
-/// real PostgreSQL 18 container.
-/// <para>
-/// The invariants live in the schema; on their own they surface as a raw
-/// <c>DbUpdateException</c>, which is precisely the 500-instead-of-409 defect this rewrite exists to
-/// remove. Neither half satisfies the concurrency requirements alone, so this suite asserts the
-/// join: the constraint refuses the row, and the commit path turns that refusal into a typed
-/// failure carrying a contract code.
-/// </para>
-/// </summary>
 public class ConstraintTranslationTests(PostgresFixture postgres)
 {
-    /// <summary>The only file under <c>src/</c> permitted to name <c>PostgresException</c>.</summary>
     private const string TranslatorPath =
         "DriveTrack.Infrastructure/Persistence/PostgresConstraintTranslator.cs";
 
     [Fact]
     public async Task A_unique_violation_becomes_a_conflict()
     {
-        // Two reviews for one delivery: SQLSTATE 23505, and a genuine conflict with another row.
+        // SQLSTATE 23505: two reviews for one delivery.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -50,23 +38,14 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
 
         Assert.Equal(ErrorCode.PERSISTENCE_UNIQUE_VIOLATION, failure.Code);
 
-        // The cause is kept, so the log still has the SQL detail the wire never sees.
         Assert.IsType<DbUpdateException>(failure.InnerException);
     }
 
     [Fact]
     public async Task A_second_proof_for_one_delivery_becomes_the_capability_s_own_conflict()
     {
-        // The one constraint the translator names. "One proof per delivery" is stated twice
-        // - by ProofOfDeliveryService's re-check inside its writing transaction, and by
-        // ix_proof_of_deliveries_delivery_id behind it - and two captures closer together than a
-        // round trip are refused by the second rather than the first. Without this arm the same
-        // refusal for the same reason carries a different code depending on timing the caller cannot
-        // see, so the driver whose upload lost a race is told something the other one is not.
-        //
-        // Driven through IUnitOfWork rather than through two racing requests, so what is pinned here
-        // is the translation itself: the race is asserted over HTTP in ProofOfDeliveryTests, where
-        // it is a race, and this case is deterministic.
+        // The proof index is translated by name, so a capture that loses the race gets the same code as one
+        // refused by the service's re-check.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -86,8 +65,6 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
 
         Assert.Equal(ErrorCode.DELIVERY_PROOF_ALREADY_CAPTURED, failure.Code);
 
-        // Still 23505, and the constraint name is still in the message for the log - the code is
-        // what changed, and the wire never sees either.
         Assert.IsType<DbUpdateException>(failure.InnerException);
         Assert.Contains("ix_proof_of_deliveries_delivery_id", failure.Message, StringComparison.Ordinal);
     }
@@ -95,9 +72,7 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_check_violation_becomes_a_validation_failure()
     {
-        // A rating of 6: SQLSTATE 23514, and a value the caller should not have sent. The
-        // translator splits this from the unique case, which is what makes 422 the answer whether
-        // the validator or the database catches it.
+        // SQLSTATE 23514 maps to 422, whichever of the validator or the database catches it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -116,8 +91,7 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
     [Fact]
     public async Task Any_other_database_failure_is_rethrown_unchanged()
     {
-        // A foreign-key violation (23503) is not a caller error, and dressing it as one would hide
-        // a defect behind a 4xx. It stays a DbUpdateException and surfaces as the 500 envelope.
+        // A foreign-key violation (23503) is a defect, not a caller error, so it stays a 500.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -137,9 +111,6 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
     [Fact]
     public void PostgresException_is_named_in_exactly_one_source_file()
     {
-        // "One place in Infrastructure" is the claim; the scan is what keeps it true. Without
-        // it, the second capability that needs a 409 translates its own violation inline and the
-        // vocabulary quietly stops being closed.
         var root = RepositoryLayout.Source.FullName;
 
         var offenders = Directory
@@ -156,16 +127,11 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
     [Fact]
     public void The_translator_is_where_the_scan_says_it_is()
     {
-        // Guards the scan above: a renamed or moved translator would make it vacuously true.
+        // A moved translator would make the scan above vacuously true.
         Assert.True(File.Exists(Path.Combine(RepositoryLayout.Source.FullName, TranslatorPath)));
     }
 
-    /// <summary>
-    /// True when a line of code names the type. Comment lines are skipped, following the idiom
-    /// <c>PersistenceContractTests</c> already uses for the ambient-clock scan: the prose explaining
-    /// why a constraint exists is not a second translation site, and a rule that forbids discussing
-    /// itself is a rule people work around by deleting the explanation.
-    /// </summary>
+    // Comment lines are skipped, as in PersistenceContractTests' ambient-clock scan.
     private static bool NamesPostgresException(string line)
     {
         var code = line.TrimStart();
@@ -192,7 +158,6 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
         return (delivery.Id, client.Id);
     }
 
-    /// <summary>A proof for a delivery, with no assets: the unique index is on the parent row.</summary>
     private static ProofOfDelivery NewProof(int deliveryId) => new()
     {
         DeliveryId = deliveryId,

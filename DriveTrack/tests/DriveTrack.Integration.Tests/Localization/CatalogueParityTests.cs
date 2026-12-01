@@ -10,28 +10,12 @@ using Microsoft.Extensions.Localization;
 
 namespace DriveTrack.Integration.Tests.Localization;
 
-/// <summary>
-/// The two catalogues hold the same keys, and the mail holds only one.
-/// <para>
-/// Resource fallback is silent by design: a key missing from an English satellite resolves to the
-/// neutral Ukrainian value, renders perfectly and says nothing. That is the right behaviour at run
-/// time - a half-translated screen beats a screen full of raw identifiers - and it is exactly why
-/// the miss has to be caught here instead. The reverse direction matters for the opposite reason: a
-/// key that exists only in English is either a dead entry or, worse, a key a component now asks for
-/// that a Ukrainian reader will never see translated.
-/// </para>
-/// <para>
-/// The last two tests pin an <em>absence</em>. <c>EmailText</c> has no English satellite, and that
-/// is the whole mechanism keeping a client's mail Ukrainian whatever culture the worker thread
-/// happens to be in. An absence cannot be read from the code that relies on it, so it is asserted:
-/// a stray <c>EmailText.en.resx</c> would silently change what every client receives.
-/// </para>
-/// </summary>
+// EmailText has no English satellite on purpose: that keeps client mail Ukrainian whatever the
+// worker thread's culture.
 public class CatalogueParityTests(PostgresFixture postgres)
 {
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
-    /// <summary>Each neutral catalogue and the satellite that has to match it, key for key.</summary>
     public static TheoryData<string, string> Catalogues() => new()
     {
         { "UiText.resx", "UiText.en.resx" },
@@ -73,8 +57,7 @@ public class CatalogueParityTests(PostgresFixture postgres)
     [MemberData(nameof(Catalogues))]
     public void No_catalogue_holds_the_same_key_twice(string neutral, string english)
     {
-        // The claim the two directions above rest on: they compare sets, and a set is where a
-        // duplicate goes to hide. Two entries under one name is a silent last-one-wins.
+        // Sets hide duplicates, and two entries under one name silently resolve to the last.
         foreach (var file in new[] { neutral, english })
         {
             var names = Entries(file).Select(entry => entry.Key).ToArray();
@@ -86,10 +69,7 @@ public class CatalogueParityTests(PostgresFixture postgres)
     [Fact]
     public async Task Every_UiText_key_resolves_to_its_English_value_under_an_English_culture()
     {
-        // Source parity says the two files agree. It says nothing about whether the satellite
-        // assembly is built, copied beside the host and found at run time - and that is a build
-        // property away from being false, with every assertion above still green. So this asks the
-        // real localizer, resolved out of the real host, under en-US.
+        // Source parity can't prove the satellite assembly ships, so ask the real localizer under en-US.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -126,15 +106,8 @@ public class CatalogueParityTests(PostgresFixture postgres)
     [Fact]
     public async Task A_key_with_no_translation_falls_back_to_its_Ukrainian_value_rather_than_its_own_name()
     {
-        // A key the English catalogue does not carry. It cannot be proven by
-        // deleting one, because the two parity tests above exist precisely to stop such a key ever
-        // existing - so this asks the same question of a culture that has no satellite at all.
-        // fr-FR misses the satellite lookup exactly as a hole in the English catalogue would, and
-        // what the chain lands on either way is the neutral file.
-        //
-        // ResourceNotFound is the half that matters. A miss that ran off the end of the chain hands
-        // back the key itself, and "NotFoundTitle" rendered as a page heading is the failure this
-        // pins. Ukrainian text is the right answer to a missing translation; the identifier never is.
+        // fr-FR has no satellite, so it misses like a hole in the English catalogue would; the answer must be
+        // Ukrainian, never the key.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -170,9 +143,6 @@ public class CatalogueParityTests(PostgresFixture postgres)
     [Fact]
     public void The_mail_catalogue_ships_no_English_satellite()
     {
-        // Deliberate, and the reason it is a test rather than a comment: EmailText.en.resx would be
-        // four keystrokes and an entirely reasonable-looking commit, and nothing else in the suite
-        // would notice a client's notice arriving in a language they were never asked about.
         var resources = new DirectoryInfo(Path.Combine(
             RepositoryLayout.ProjectDirectory("DriveTrack.Application"),
             "Resources"));
@@ -192,11 +162,7 @@ public class CatalogueParityTests(PostgresFixture postgres)
     [Fact]
     public void The_mail_resolves_Ukrainian_under_an_English_ambient_culture()
     {
-        // The file scan above says the satellite is not in the tree; this says the mechanism holds
-        // at run time, on the one path where it is actually load-bearing. EmailText reads
-        // CultureInfo.CurrentUICulture, and the side-effect worker composes a notice on its own
-        // thread - so the question "what happens when that thread is in en-US" has to have an
-        // answer, and the answer is the neutral catalogue.
+        // The side-effect worker composes mail on its own thread, so an en-US thread must still get Ukrainian.
         var resources = new ResourceManager(
             "DriveTrack.Application.Resources.EmailText",
             ApplicationAssembly.Assembly);
@@ -205,10 +171,7 @@ public class CatalogueParityTests(PostgresFixture postgres)
 
         Assert.NotEmpty(expected);
 
-        // The culture is set on the thread and the lookup is made with no culture argument, because
-        // the ambient path is the one that exists in production: EmailText.Value calls
-        // GetString(key, CultureInfo.CurrentUICulture) and nothing hands it a culture. Passing
-        // en-US explicitly here would exercise a call this system never makes.
+        // Set on the thread with no culture argument: production reads the ambient CurrentUICulture.
         var previous = CultureInfo.CurrentUICulture;
         CultureInfo.CurrentUICulture = English;
 

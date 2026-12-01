@@ -9,15 +9,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Api;
 
-/// <summary>
-/// The response envelope asserted where it is actually promised: on the wire. One test per row of
-/// the HTTP matrix, each driving the real <c>Program.cs</c> pipeline through a probe endpoint.
-/// <para>
-/// The original system's defect was never that any one endpoint was wrong - it was that each
-/// endpoint was right in its own way. A contract asserted per shape rather than per endpoint is the
-/// only kind that survives every new controller.
-/// </para>
-/// </summary>
 public class EnvelopeContractTests(PostgresFixture postgres)
 {
     [Fact]
@@ -101,7 +92,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
 
         AssertFailure(envelope, ErrorCode.COMMON_NOT_FOUND);
 
-        // The message is the resource string for the code, never the exception's.
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         Assert.DoesNotContain("Probe delivery 7", body, StringComparison.Ordinal);
     }
@@ -111,8 +101,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [InlineData("domain-rule")]
     public async Task Both_conflict_kinds_return_409(string route)
     {
-        // One failure kind, one status. DomainRuleException sits on 409 beside
-        // ConflictException precisely so a caller never has to know which one a service used.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -147,7 +135,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
 
         var fields = envelope.RootElement.GetProperty("error").GetProperty("fields");
 
-        // The field name survives verbatim, so a form can attach the message to its input.
         var rating = fields.GetProperty("rating");
         var weight = fields.GetProperty("packageWeightKg");
 
@@ -173,7 +160,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
         var message = envelope.RootElement
             .GetProperty("error").GetProperty("fields").GetProperty("rating")[0].GetString();
 
-        // The raw key would be an untranslated identifier in front of a user.
         Assert.NotEqual(ProbeController.UnknownMessageKey, message);
         Assert.Equal(envelope.RootElement.GetProperty("error").GetProperty("message").GetString(), message);
         Assert.True(IsUkrainian(message));
@@ -198,9 +184,7 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task An_unauthenticated_request_gets_the_401_envelope_from_the_challenge_writer()
     {
-        // The envelope's third suppression. Without it a cookie handler answers 302 to a login
-        // page, which is HTML - a second wire shape at exactly the point a REST client needs to
-        // detect expiry.
+        // Without this suppression the cookie handler answers 302 to an HTML sign-in page.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -240,8 +224,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_principal_holding_the_claim_reaches_the_action()
     {
-        // The other half of the row above: the 403 has to mean the policy failed, not that the
-        // probe scheme rejects everything.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -276,8 +258,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        // The body never reads the exception at all, so these three absences are structural
-        // rather than a matter of having remembered to strip them.
         Assert.DoesNotContain("boom", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("InvalidOperationException", body, StringComparison.Ordinal);
         Assert.DoesNotContain("   at ", body, StringComparison.Ordinal);
@@ -308,9 +288,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_real_validator_names_its_fields_the_way_the_caller_spelled_them()
     {
-        // FluentValidation reports the CLR name (Rating); the payload spelled it "rating". A form
-        // cannot attach a message to an input it cannot find, so the field is only named once the
-        // adapter converts the key with the same naming policy it serializes everything else with.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -332,8 +309,7 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_status_that_forbids_a_body_does_not_get_one()
     {
-        // NoContent() is a StatusCodeResult, so the arm that rescues NotFound() would otherwise put
-        // {"success":true} on a 204 - a response no conforming client is allowed to read.
+        // NoContent() is a StatusCodeResult; it must not get {"success":true} on a 204.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -349,9 +325,7 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_JsonResult_is_enveloped_like_any_other_value()
     {
-        // JsonResult is not an ObjectResult, so it is the one helper that looks like it is already
-        // doing the right thing while leaving unenveloped - the second wire shape the envelope
-        // closes.
+        // JsonResult is not an ObjectResult, so it is the helper most easily left unenveloped.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -371,9 +345,7 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task An_unmatched_path_outside_the_api_still_gets_the_HTML_not_found_page()
     {
-        // The other side of the UseWhen predicate. Every other test here asks for /api, so a
-        // predicate mis-edited to match everything would turn the Blazor shell into JSON with the
-        // whole suite green.
+        // Every other test asks for /api; this catches a UseWhen predicate that matches everything.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -392,8 +364,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task An_MVC_conflict_result_becomes_the_409_envelope()
     {
-        // The 404 twin above is the only client-error status the filter's value-less arm was ever
-        // driven at, which left ErrorContract.DefaultCodeFor's other arms unobserved over HTTP.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -410,10 +380,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_unique_violation_reaches_the_client_as_the_409_envelope()
     {
-        // The headline defect, asserted where it was actually reported: a
-        // second review for one delivery used to leave as a 500. ConstraintTranslationTests proves
-        // the translation and ErrorContractTests proves the status, but neither observes the join,
-        // and "500 instead of 409" is a claim about the wire.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -436,9 +402,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
     [Fact]
     public async Task A_check_violation_reaches_the_client_as_the_422_envelope()
     {
-        // The other half of one-failure-one-status: a rating of 6 is 422 on the wire whether a
-        // validator or the check constraint caught it. The body must also carry nothing of the
-        // constraint - its name is a fact about the schema.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -461,7 +424,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
         AssertFailure(envelope, ErrorCode.PERSISTENCE_CHECK_VIOLATION);
     }
 
-    /// <summary>Seeds the client and delivery a review needs, in the host's own database.</summary>
     private static async Task<(int DeliveryId, int ClientId)> SeedDeliveryAsync(
         TestDatabase database,
         CancellationToken cancellationToken)
@@ -474,7 +436,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
         return (delivery.Id, seededClient.Id.Value);
     }
 
-    /// <summary>Commits one review through the probe, i.e. through the real production commit path.</summary>
     private static Task<HttpResponseMessage> PersistReviewAsync(
         HttpClient client,
         int deliveryId,
@@ -489,7 +450,6 @@ public class EnvelopeContractTests(PostgresFixture postgres)
             content: null,
             cancellationToken);
 
-    /// <summary>Every failure envelope has the same three properties and a localized message.</summary>
     private static void AssertFailure(JsonDocument envelope, ErrorCode expected)
     {
         Assert.False(envelope.RootElement.GetProperty("success").GetBoolean());
@@ -501,16 +461,12 @@ public class EnvelopeContractTests(PostgresFixture postgres)
         Assert.True(IsUkrainian(error.GetProperty("message").GetString()));
     }
 
-    /// <summary>True when the string carries Cyrillic and no Latin word.</summary>
     private static bool IsUkrainian(string? value) =>
         !string.IsNullOrWhiteSpace(value)
         && value.Any(character => character is >= 'Ѐ' and <= 'ӿ')
         && !HasLatinWord(value);
 
-    /// <summary>
-    /// True when three or more Latin letters run together: an untranslated fragment or a leaked
-    /// resource key. Two is not enough to be a word and would reject a legitimate unit or initial.
-    /// </summary>
+    // Three letters, because two would reject a legitimate unit or initial.
     private static bool HasLatinWord(string value)
     {
         var run = 0;

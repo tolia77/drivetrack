@@ -17,16 +17,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The client administration rows of the I/O matrix, over HTTP, against the real
-/// <c>Program.cs</c> pipeline with the real JWT scheme.
-/// <para>
-/// These claims are only true over the wire and against the schema. "A dispatcher may read the
-/// roster and may not edit it" is a property of the guard reached through the whole adapter, and
-/// "deleting a client leaves its deliveries unassigned" is a property of five foreign keys nobody
-/// can assert from C#.
-/// </para>
-/// </summary>
 public class ClientAdministrationTests(PostgresFixture postgres)
 {
     [Fact]
@@ -60,16 +50,12 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal("Марія", two.GetProperty("firstName").GetString());
         Assert.Equal("+380509876543", two.GetProperty("phoneNumber").GetString());
 
-        // The two identities are separate numbers on the wire as well as in the type system,
-        // and the client row's own key is what a delivery will one day point at.
         Assert.True(one.GetProperty("clientId").GetInt32() > 0);
     }
 
     [Fact]
     public async Task A_dispatcher_reads_the_same_roster()
     {
-        // The dispatcher's roster read, and the reason it is RequireRole(Dispatcher) rather than
-        // RequireRole(Admin): a dispatcher needs this list to attach a client to a delivery.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -90,10 +76,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
 
         Assert.Equal(subject.Email, Row(rows, subject.UserId).GetProperty("email").GetString());
 
-        // The detail read too, and asserted separately because it is guarded separately: GetAsync
-        // is RequireRole(Dispatcher) while every write beside it is RequireRole(Admin). Without
-        // this, narrowing the single-client read to Admin would break dispatch's roster and leave
-        // the suite green.
         using var detail = await AdministrationApi.SendAsync(
             client, HttpMethod.Get, Route(subject.UserId), token, body: null, cancellationToken);
 
@@ -107,11 +89,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_roster_is_ordered_by_surname_rather_than_by_insertion()
     {
-        // GET /api/clients is the client repository's ListPageAsync, whose default order is surname,
-        // then given name, then client row id - and every other assertion in this file finds its row by id, so
-        // without this the default sort could be dropped with nothing anybody could see. The two
-        // surnames sort opposite to the order the accounts are opened in, so insertion order cannot
-        // pass by coincidence.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -140,7 +117,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
 
         Assert.True(earlierAt >= 0 && laterAt >= 0, "The roster is missing one of the two clients.");
 
-        // Андрієнко before Яремчук, although Яремчук was registered first and holds the lower id.
         Assert.True(
             earlierAt < laterAt,
             "The roster is ordered by insertion rather than by surname.");
@@ -163,7 +139,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await AdministrationApi.AssertFailureAsync(response, ErrorCode.AUTH_FORBIDDEN, cancellationToken);
 
-        // Nothing disclosed: the refusal carries no data at all, not even the caller's own row.
         var body = await AdministrationApi.BodyAsync(response, cancellationToken);
 
         Assert.DoesNotContain(subject.Email, body, StringComparison.Ordinal);
@@ -187,8 +162,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_admin_edits_only_the_fields_the_body_carries()
     {
-        // The point of absent-versus-null, over the wire: a body naming two fields changes two
-        // fields, and the last name and the password are not "unspecified", they are untouched.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -213,12 +186,9 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal("Петренко", updated.GetProperty("lastName").GetString());
         Assert.Equal("+380671112233", updated.GetProperty("phoneNumber").GetString());
 
-        // Read back rather than trusted from the response body: the phone number is the one field
-        // written by mutating the tracked client row instead of through a repository member, so the
-        // response would carry the new value whether or not the commit ever wrote it. Padded on the
-        // way in as well, because the merge trims before it validates.
         using (var read = await AdministrationApi.SendAsync(
             client, HttpMethod.Patch, Route(subject.UserId), admin,
+            // Read back: the phone number is set on the tracked row, so the response shows it even if nothing was committed.
             new { phoneNumber = "  +380509876543  " }, cancellationToken))
         {
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -229,7 +199,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal("+380509876543", stored.GetProperty("phoneNumber").GetString());
         Assert.Equal("Оксана", stored.GetProperty("firstName").GetString());
 
-        // And the password the body never mentioned still signs in.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
     }
@@ -237,10 +206,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_omitted_email_leaves_the_address_alone()
     {
-        // The absent case on the email field of this command. UpdateClientCommand grew an Email,
-        // and a command that grew a field is exactly where "absent means unchanged" regresses:
-        // merging the stored address back in is what stops every edit of a name being an attempted
-        // rewrite of the address to null.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -266,7 +231,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
             (await GetAsync(client, admin, subject.UserId, cancellationToken))
                 .GetProperty("email").GetString());
 
-        // And the account still signs in with it, which is the claim the roster row cannot make.
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
     }
@@ -274,11 +238,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task An_omitted_field_and_a_null_one_are_different_requests()
     {
-        // Absent versus null on the wire, which is the only place the distinction can be proved:
-        // the same property, absent and then explicitly null, has to produce two different answers.
-        // If the JSON converter folded null back into absent - which is what happens without one -
-        // the first request would pass and the second would pass too, and nothing else in the suite
-        // would notice.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -287,7 +246,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
             client, cancellationToken, firstName: "Олена");
         var admin = await AdministrationApi.AdminTokenAsync(client, cancellationToken);
 
-        // Absent: the name is not mentioned, so it is left alone.
         using (var response = await AdministrationApi.SendAsync(
             client, HttpMethod.Patch, Route(subject.UserId), admin,
             new { phoneNumber = "+380671112233" }, cancellationToken))
@@ -298,8 +256,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal("Олена", (await GetAsync(client, admin, subject.UserId, cancellationToken))
             .GetProperty("firstName").GetString());
 
-        // Present and null: the caller asked to clear a field that cannot be cleared, and is told
-        // so rather than quietly ignored or handed an empty name.
         using (var response = await SendRawAsync(
             client, Route(subject.UserId), admin, """{"firstName":null}""", cancellationToken))
         {
@@ -338,7 +294,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.True(await AdministrationApi.CanSignInAsync(
             client, subject.Email, "New-Passw0rd", cancellationToken));
 
-        // What landed is a hash, and the plaintext is nowhere in the row.
         Assert.Equal(
             0L,
             await AdministrationApi.CountAsync(
@@ -351,8 +306,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_refused_edit_writes_nothing_at_all()
     {
-        // Both 422 rows of the matrix, and the half that is easy to miss: the name in the same body
-        // must not survive the refusal, because the whole edit is one unit of work.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -374,7 +327,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
                 nameof(ErrorCode.COMMON_VALIDATION_FAILED),
                 error.GetProperty("code").GetString());
 
-            // The key is the name the caller sent, so a form can attach it to the input.
             var message = error.GetProperty("fields").GetProperty("phoneNumber")[0].GetString();
 
             Assert.False(string.IsNullOrWhiteSpace(message));
@@ -395,7 +347,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
             Assert.True(fields.TryGetProperty("password", out _));
         }
 
-        // Nothing written by either attempt.
         Assert.Equal("Олена", (await GetAsync(client, admin, subject.UserId, cancellationToken))
             .GetProperty("firstName").GetString());
         Assert.True(await AdministrationApi.CanSignInAsync(
@@ -405,8 +356,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task A_dispatcher_may_read_the_roster_and_may_not_change_it()
     {
-        // The split that makes RequireRole worth having two call sites for: the same caller, the
-        // same resource, one verb allowed and the other refused.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -440,9 +389,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task Deleting_a_client_takes_the_account_and_the_reviews_and_leaves_the_deliveries()
     {
-        // The claim no unit test can make: this is five declared foreign keys behaving, not five
-        // lines of C#. Deleting a client needs no migration of its own - the schema already says
-        // all of it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -478,7 +424,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         {
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-            // 204 forbids a body, and the envelope stops where HTTP does.
             Assert.Empty(await response.Content.ReadAsByteArrayAsync(cancellationToken));
         }
 
@@ -489,12 +434,9 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal(0L, await AdministrationApi.CountAsync(
             factory, "reviews", $"client_id = {clientId.Value}", cancellationToken));
 
-        // The delivery survives with no client rather than being erased or making the account
-        // undeletable - the failure the original shipped.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory, "deliveries", $"id = {deliveryId} AND client_id IS NULL", cancellationToken));
 
-        // And the account really is gone, not merely hidden.
         Assert.False(await AdministrationApi.CanSignInAsync(
             client, subject.Email, AdministrationApi.Password, cancellationToken));
     }
@@ -502,8 +444,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_client_surface_answers_a_non_client_id_as_absent()
     {
-        // Symmetrical with the dispatcher surface: an id that is not a client's is not found, so
-        // this endpoint can neither edit an administrator nor be used to discover which ids exist.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -526,7 +466,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.NotFound, delete.StatusCode);
         }
 
-        // The administrator is still there, which is the point of the whole check.
         Assert.Equal(1L, await AdministrationApi.CountAsync(
             factory, "asp_net_users", $"id = {adminUserId}", cancellationToken));
     }
@@ -534,9 +473,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     [Fact]
     public async Task The_unpaged_roster_for_the_delivery_picker_carries_every_client_against_postgres()
     {
-        // ListAllAsync has no REST route - its one caller is the delivery form's client picker - so
-        // it is driven through the service itself, under a dispatcher, against the real schema. It
-        // is the reader of ListByRoleAsync's single joined query and the client rows beside it.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await AdministrationApi.CreateHostAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -566,7 +502,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         Assert.Equal("+380441234567", one.PhoneNumber);
         Assert.Equal("+380509876543", two.PhoneNumber);
 
-        // Each row carries its own client row's key, tied to the row rather than merely present.
         foreach (var (row, userId) in new[] { (one, first.UserId), (two, second.UserId) })
         {
             Assert.Equal(
@@ -582,7 +517,6 @@ public class ClientAdministrationTests(PostgresFixture postgres)
     private static string Route(int userId) =>
         "/api/clients/" + userId.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>A dispatcher, which is the least the client roster is guarded for.</summary>
     private sealed class DispatcherCaller : ICurrentUser
     {
         public bool IsAuthenticated => true;
@@ -596,11 +530,7 @@ public class ClientAdministrationTests(PostgresFixture postgres)
         public ClientId? ClientId => null;
     }
 
-    /// <summary>
-    /// A body written out by hand, because an anonymous object cannot express "this property is
-    /// present and its value is null" once the serializer has been told to skip nulls - and that is
-    /// precisely the request under test.
-    /// </summary>
+    // Hand-written JSON: the serializer skips nulls, so an anonymous object cannot send a present null.
     private static async Task<HttpResponseMessage> SendRawAsync(
         HttpClient client,
         string path,

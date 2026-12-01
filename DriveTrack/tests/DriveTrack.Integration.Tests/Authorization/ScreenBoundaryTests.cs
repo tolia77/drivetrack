@@ -9,31 +9,11 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace DriveTrack.Integration.Tests.Authorization;
 
 /// <summary>
-/// The screen half of the sweep: every routable page, and who is turned away from it.
-/// <para>
-/// Asserted on what the caller is told, not on which component decided it. Blazor applies a routable
-/// component's <c>[Authorize]</c> as endpoint metadata, so a refused <c>GET</c> is answered before
-/// the component is ever instantiated: every one of the twelve protected routes answers the cookie
-/// handler's <c>302</c> to <c>/access-denied</c> when the caller is signed in and to <c>/sign-in</c>
-/// when they are not, which was confirmed route by route and is what
-/// <see cref="AssertSentToAsync"/> pins.
-/// </para>
-/// <para>
-/// <c>Routes.razor</c> also carries a <c>NotAuthorized</c> fragment that redirects from inside the
-/// circuit, and that path answers <c>200</c> with a navigation instead. It is unreachable while
-/// prerendering is off, so these tests deliberately do <em>not</em> accept it: a route that
-/// started answering that way has changed how a refusal reaches the caller, and this suite is
-/// meant to say so rather than to absorb it.
-/// </para>
-/// <para>
-/// Driven over HTTP with a real <c>drivetrack.session</c> cookie, minted through the sign-in form,
-/// which is the only thing in the product that writes one. A rendered component with a stubbed
-/// principal would prove nothing about the router.
-/// </para>
+/// Refusals arrive as the cookie handler's 302, because the router applies [Authorize] as endpoint
+/// metadata. The in-circuit NotAuthorized path (200 plus navigation) is deliberately not accepted.
 /// </summary>
 public class ScreenBoundaryTests(PostgresFixture postgres)
 {
-    /// <summary>Every page in the table, by route.</summary>
     public static TheoryData<string> Routes
     {
         get
@@ -52,9 +32,6 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
     [Fact]
     public void Every_routable_page_has_a_row_and_every_row_names_a_page()
     {
-        // The gate. A page that lands with no row is an unswept screen, and a row that names no
-        // page is a rule about a screen that used to exist - the same two directions
-        // GuardCoverageTests closes PublicEntryPoints in.
         var reflected = ScreenMatrix.ReflectedRoutes().ToHashSet(StringComparer.Ordinal);
         var declared = ScreenMatrix.Rows.Select(row => row.Route).ToHashSet(StringComparer.Ordinal);
 
@@ -65,11 +42,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
     [Fact]
     public void The_pages_reachable_without_a_session_are_exactly_the_six_that_have_to_be()
     {
-        // Read off the attributes rather than off the table, so this is a claim about the source
-        // rather than a restatement of the row beside it. It matters because Program.cs registers
-        // AddAuthorization() with no fallback policy and puts no RequireAuthorization on
-        // MapRazorComponents: a page that simply forgot its attribute is anonymous, and nothing
-        // about reading that page's source says so.
+        // Read from attributes: with no fallback policy, a page missing its attribute is silently anonymous.
         var anonymous = ScreenMatrix.ReflectedRoutes()
             .Where(route => IsAnonymous(ScreenMatrix.ComponentFor(route)))
             .Order(StringComparer.Ordinal)
@@ -96,10 +69,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
             return;
         }
 
-        // The other two families carry no role list at all, and for the bare-[Authorize] family
-        // that is a pinned product decision rather than an omission: the service is the refusal,
-        // and adding Roles= here would be a second, coarser copy of a rule the capability already
-        // states precisely.
+        // Bare [Authorize] carries no roles on purpose: the service is the refusal.
         Assert.Empty(declared);
     }
 
@@ -143,8 +113,6 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
 
             if (row.Allowed.Contains(role))
             {
-                // The other direction, and the reason the refusals below are not vacuous: a page
-                // that turned everybody away would satisfy every assertion in this file.
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
                 continue;
@@ -158,15 +126,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
     [MemberData(nameof(Routes))]
     public void A_page_whose_refusal_is_service_side_names_the_capability_that_takes_it(string route)
     {
-        // That the row names something real, rather than that the naming is right. Three checks,
-        // and it is worth being exact about their reach: the Application type and method exist, the
-        // method is not on the guard's anonymous allowlist, and IAccessGuard declares a member of
-        // the named name.
-        //
-        // What this does NOT check is that the method calls that member - naming the wrong guard on
-        // a row would keep this green. Doing better needs the IL walk in GuardCoverageTests, which
-        // lives in the Application test project. The behaviour is pinned there and on the REST twin
-        // in EndpointMatrix; the Guard column here is a pointer to those, not a third assertion.
+        // Checks only that the named members exist, not that the method calls that guard member.
         var row = ScreenMatrix.Rows.Single(candidate =>
             string.Equals(candidate.Route, route, StringComparison.Ordinal));
 
@@ -192,8 +152,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
     private static HttpClient Client(AuthorizationWorld world) =>
         world.Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            // Nothing followed and no cookie jar: where the caller is sent is the assertion, and a
-            // jar would quietly carry one role's session into the next case.
+            // No redirects and no cookie jar: the destination is the assertion, and a jar would leak sessions.
             AllowAutoRedirect = false,
             HandleCookies = false,
         });
@@ -214,17 +173,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
         return await client.SendAsync(request, cancellationToken);
     }
 
-    /// <summary>
-    /// The refusal as a caller experiences it: no screen, and a destination.
-    /// </summary>
-    /// <remarks>
-    /// Every refused screen request in this product is answered <c>302</c> with a <c>Location</c>
-    /// header — the router applies the page's <c>[Authorize]</c> as endpoint metadata, so the cookie
-    /// handler's <c>LoginPath</c> or <c>AccessDeniedPath</c> answers before the component is ever
-    /// instantiated. Both halves are asserted rather than only the destination: falling back to the
-    /// body would let a <c>200</c> serving a real page satisfy this the moment that page happened to
-    /// link to <c>/sign-in</c>.
-    /// </remarks>
+    /// <summary>Asserts status and Location rather than body, so a 200 page linking to /sign-in cannot pass.</summary>
     private static async Task AssertSentToAsync(
         HttpResponseMessage response,
         string destination,
@@ -237,26 +186,13 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
         Assert.NotNull(location);
         Assert.Contains(destination, location, StringComparison.Ordinal);
 
-        // The protected component's markup must not reach the response while the decision is
-        // being made or after it has gone against the caller. Prerendering is off and
-        // neither authorization fragment renders a route view, so there is nothing to leak - and a
-        // body with a heading in it is exactly what a regression here would produce.
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
         Assert.DoesNotContain("<h1", body, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<main", body, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// True when nothing about the page demands a caller — whether it says so with
-    /// <c>[AllowAnonymous]</c> or by carrying no attribute at all, which the host treats the same
-    /// way and which is the case worth catching.
-    /// </summary>
-    /// <remarks>
-    /// <c>[AllowAnonymous]</c> is read first because it wins: a page carrying both attributes is
-    /// served to anybody, so classifying it by the presence of <c>[Authorize]</c> alone would call
-    /// an open screen protected.
-    /// </remarks>
+    /// <summary>[AllowAnonymous] wins over [Authorize]; a page with neither is anonymous too.</summary>
     private static bool IsAnonymous(Type component) =>
         component.GetCustomAttribute<AllowAnonymousAttribute>() is not null
         || component.GetCustomAttribute<AuthorizeAttribute>() is null;

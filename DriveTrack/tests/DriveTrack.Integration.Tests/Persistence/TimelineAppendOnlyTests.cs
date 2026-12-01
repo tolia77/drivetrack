@@ -5,24 +5,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// The timeline's database guard, which is the reason the append-only rule is worth anything.
-/// <para>
-/// The interface has no update or delete method, but an interface only binds code that goes
-/// through it. These tests issue SQL straight at the table — the shape a stray script, a
-/// migration or a console session would take — and prove the database itself refuses, while
-/// still letting the one declared removal, the cascade from a deleted delivery, run.
-/// </para>
-/// </summary>
+// Raw SQL straight at the table: the interface only binds code that goes through it.
 public class TimelineAppendOnlyTests(PostgresFixture postgres)
 {
     private const string CheckViolation = "23514";
 
-    /// <summary>
-    /// The name the guard raises under. It is not a real check constraint - a trigger has no
-    /// constraint of its own - but the commit path translates violations by name, so the trigger
-    /// supplies a stable one rather than leaving callers to match on message text.
-    /// </summary>
+    // Not a real constraint; the trigger raises under this name so the commit path can translate it.
     private const string AppendOnlyConstraint = "ck_timeline_entries_append_only";
 
     [Fact]
@@ -71,7 +59,6 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
             delivery.Id, new UserId(user.Id), note: "Left with neighbour"));
         await context.SaveChangesAsync(cancellationToken);
 
-        // A note-only entry is legal, and it is how a correction is made.
         context.TimelineEntries.Add(Seed.NewTimelineEntry(
             delivery.Id,
             new UserId(user.Id),
@@ -111,9 +98,7 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        // The same DELETE the guard refuses when issued directly, now arriving through the
-        // foreign key's referential-integrity trigger at depth 2. That distinction is the whole
-        // design: the guard reads trigger depth, not the statement text.
+        // The same DELETE, now via the foreign key's trigger at depth 2: the guard reads trigger depth, not statement text.
         await database.ExecuteAsync($"DELETE FROM deliveries WHERE id = {deliveryId}", cancellationToken);
 
         Assert.Equal(0L, await CountAsync(database, "timeline_entries", cancellationToken));
@@ -142,8 +127,7 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
             entryId = entry.Id;
         }
 
-        // Set null, not restrict and not cascade. This is also an UPDATE on an
-        // append-only table, permitted for the same depth reason as the cascade above.
+        // Set null is an UPDATE on an append-only table, permitted for the same depth reason.
         await database.ExecuteAsync($"DELETE FROM asp_net_users WHERE id = {userId}", cancellationToken);
 
         await using var after = await database.CreateContextAsync(cancellationToken);
@@ -154,8 +138,6 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
 
         Assert.Null(survivor.ActorUserId);
 
-        // The point of the snapshot: the entry still says who did it, which is what a restrict
-        // would have protected at the cost of making the user undeletable forever.
         Assert.Equal("Test Person", survivor.ActorDisplayName);
         Assert.Equal(UserRole.Dispatcher, survivor.ActorRole);
         Assert.Equal(DeliveryStatus.InTransit, survivor.NewStatus);
@@ -169,9 +151,7 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
 
         await AppendEntryAsync(database, cancellationToken);
 
-        // A row trigger never sees a TRUNCATE - it removes every row without producing one - so
-        // the two BEFORE UPDATE/DELETE triggers alone would leave the table emptiable in one
-        // statement. This is the third trigger, at statement level, closing that door.
+        // Row triggers never see TRUNCATE, so a statement-level trigger closes that door.
         await PostgresFailure.RejectedByAsync(
             () => database.ExecuteAsync("TRUNCATE timeline_entries", cancellationToken),
             CheckViolation,
@@ -198,11 +178,8 @@ public class TimelineAppendOnlyTests(PostgresFixture postgres)
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        // The real path, in one scope: read the timeline, then delete the delivery. If the read
-        // tracked its entries, EF would client-cascade them with DELETE statements of its own at
-        // trigger depth 1 and the guard would refuse the whole operation. The AsNoTracking in
-        // ListForDeliveryAsync is what keeps that from happening, and this is the test that says
-        // so - without it, removing that one call breaks nothing until a real deletion fails.
+        // Read then delete in one scope: a tracked read would make EF delete entries at trigger depth 1,
+        // which the guard refuses. This pins the AsNoTracking in ListForDeliveryAsync.
         await using (var unitOfWork = await database.UnitOfWorkFactory.CreateAsync(cancellationToken))
         {
             var entries = await unitOfWork.TimelineEntries

@@ -8,17 +8,6 @@ using DriveTrack.Integration.Tests.Support;
 
 namespace DriveTrack.Integration.Tests.Accounts;
 
-/// <summary>
-/// The unit of work's crux, against a real PostgreSQL: Identity is not a second persistence
-/// authority.
-/// <para>
-/// <c>UserManager.CreateAsync</c> normally saves through its own store, which would commit an
-/// account independently of the <c>clients</c> row that makes it usable and reproduce exactly the
-/// orphaned-account failure the decision names. With <c>AutoSaveChanges = false</c> and the store
-/// built over the unit of work's own context, the account is inside the unit of work's transaction —
-/// so disposing the scope without committing leaves nothing behind.
-/// </para>
-/// </summary>
 public class IdentityTransactionTests(PostgresFixture postgres)
 {
     private const string Password = "Passw0rd-Test";
@@ -40,9 +29,6 @@ public class IdentityTransactionTests(PostgresFixture postgres)
                 Password,
                 UserRole.Client,
                 cancellationToken);
-
-            // No CommitAsync. Disposing rolls the transaction back, and the account created
-            // through Identity is inside it like every other write.
         }
 
         Assert.Equal(0L, await CountUsersAsync(database, email, cancellationToken));
@@ -69,8 +55,7 @@ public class IdentityTransactionTests(PostgresFixture postgres)
 
             userId = account.Id;
 
-            // A client row pointing at a user that does not exist: the raw-SQL foreign key in the
-            // DomainModel migration refuses it, so the commit fails after the account was staged.
+            // No user row exists, so the foreign key fails the commit after the account was staged.
             unitOfWork.Clients.Add(new Client
             {
                 UserId = new UserId(int.MaxValue),
@@ -123,7 +108,6 @@ public class IdentityTransactionTests(PostgresFixture postgres)
             await CountAsync(database, "asp_net_user_roles", $"user_id = {Sql(userId)}", cancellationToken));
         Assert.Equal(1L, await CountAsync(database, "clients", $"user_id = {Sql(userId)}", cancellationToken));
 
-        // What is stored is a hash, and the password appears nowhere in it.
         Assert.Equal(
             0L,
             await CountAsync(
@@ -158,8 +142,6 @@ public class IdentityTransactionTests(PostgresFixture postgres)
 
         await using var reader = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // Case-insensitively, because Identity normalizes the address and two spellings are one
-        // account.
         var found = await reader.Users.FindByEmailAsync(email.ToUpperInvariant(), cancellationToken);
 
         Assert.NotNull(found);

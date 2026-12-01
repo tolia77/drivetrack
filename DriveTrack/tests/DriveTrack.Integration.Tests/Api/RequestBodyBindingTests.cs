@@ -16,26 +16,12 @@ using Microsoft.Extensions.Options;
 
 namespace DriveTrack.Integration.Tests.Api;
 
-/// <summary>
-/// A body that never bound answers 422 and not 500.
-/// <para>
-/// The envelope's first suppression means a failed body binding does not short-circuit: the
-/// argument is omitted, the action runs with a null command, and the
-/// <c>ArgumentNullException.ThrowIfNull</c> opening every Application write method used to surface
-/// as an unmodelled 500 - the caller's own malformed bytes reported as a defect of the server.
-/// <c>RequestBodyBindingFilter</c> refuses it first, and these rows assert the refusal on real
-/// routes rather than on a probe, because the claim is that it holds for every <c>[FromBody]</c>
-/// action and not for one contrived one.
-/// </para>
-/// </summary>
 public class RequestBodyBindingTests(PostgresFixture postgres)
 {
     [Fact]
     public async Task The_filter_is_registered_globally_in_the_running_host()
     {
-        // The property that makes this a pipeline fix rather than a controller fix. Scoping the
-        // filter to one controller with an attribute would leave every row below green while the
-        // other eight controllers went on answering 500 - a regression visible nowhere else.
+        // Must be global: an attribute on one controller would leave the others answering 500.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -85,10 +71,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
 
         var envelope = await AssertRefusedAsync(response, cancellationToken);
 
-        // Measured, not assumed: a payload truncated mid-property still carries a JSON path, and
-        // the parser records it as `$.email`. So this row does name a field - and the name is one
-        // the caller's own bytes spelled, which is exactly what a form needs. The guard here is
-        // that it is *that* name and nothing invented: a key derived from the CLR type would fail.
+        // A truncated payload still carries a JSON path ($.email), so a field is named, and it must be that one.
         var fields = envelope.GetProperty("error").GetProperty("fields");
 
         Assert.Equal(
@@ -99,9 +82,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_literal_null_body_is_refused_as_a_validation_failure()
     {
-        // The one shape that binds *successfully* to nothing: `null` is valid JSON, so the argument
-        // is present and the value is null. Without the null arm of the filter's test this reaches
-        // the action and becomes the 500 this suite is about.
+        // `null` is valid JSON, so the argument binds successfully to a null value.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -119,8 +100,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_wrong_typed_field_on_an_anonymous_route_is_refused()
     {
-        // Anonymous, so nothing about this answer can be attributed to the access guard: the
-        // refusal is the adapter's, and it reaches a caller who has not signed in.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -138,9 +117,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_wrong_typed_field_names_the_offending_property()
     {
-        // The measured case, on an authenticated route - the same answer as the anonymous one
-        // above, which is what makes this a pipeline fix rather than a per-route one. The key is
-        // the name the caller sent, so a form can attach the message to its own input.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -169,7 +145,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
             fields.TryGetProperty("mileage", out var messages),
             "Expected error.fields to key the offending property, got: " + fields);
 
-        // The message is the catalogue's, like every other one on this wire - never the parser's.
         Assert.All(
             messages.EnumerateArray(),
             message => Assert.False(string.IsNullOrWhiteSpace(message.GetString())));
@@ -178,11 +153,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_fractional_value_for_an_integer_field_is_refused()
     {
-        // The original evidence was measured on this exact request, and an earlier review pass
-        // refuted it by reasoning that 3.5 "arrives at the action as the int default 0". It does
-        // not: the deserializer refuses the token, the whole body fails to bind, and before this
-        // filter the action ran with a null command. Kept as a row because the refutation was
-        // plausible.
+        // 3.5 for an int fails binding of the whole body; it does not arrive as 0.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -208,13 +179,8 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_wrong_typed_field_beside_a_route_value_names_only_the_body_property()
     {
-        // The shape the anonymous rows cannot reach: a body bound alongside a route value, so model
-        // state holds an `id` entry next to the formatter's `$.note`. This is the only surface where
-        // FieldsFrom's anchoring has a competing key to reject - unanchor the `$.` test and a key
-        // from another binding source starts contributing a field name the caller never sent.
-        //
-        // The id need not exist: binding fails before the action runs, so the service is never asked
-        // about delivery 999. That is the claim, not an accident of the fixture.
+        // Route value plus body: model state has an `id` key beside `$.note`, the only case where
+        // FieldsFrom's `$.` anchoring has a key to reject. The id need not exist; binding fails first.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -239,17 +205,8 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_wrong_typed_optional_field_is_refused_but_names_nothing()
     {
-        // Measured, and the reason the promise is worded "where the model state
-        // carries the JSON path". OptionalJsonConverter reads its value through a nested
-        // JsonSerializer.Deserialize, which starts a fresh path: the JsonException comes back with
-        // Path `$` rather than `$.mileage`, so the input formatter records a key that carries no
-        // property name and the filter has nothing to name. Measured directly: Optional<int> gives
-        // `$`, a plain int in the same position gives `$.mileage`.
-        //
-        // Every update route is Optional-typed, so this is half the write surface answering 422
-        // without an error.fields key - a real shortfall in naming the offending field, left open
-        // rather than patched here, because closing it means changing how the converter reads.
-        // Pinned so that closing it turns this row red rather than passing unnoticed.
+        // Known gap: Optional<T> reads through a nested Deserialize whose path restarts at `$`, so no
+        // field is named. Pinned so that fixing it turns this red.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -273,12 +230,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task An_explicit_null_for_a_non_nullable_field_is_still_the_converters_refusal()
     {
-        // The I/O matrix calls this row "unchanged", and unchanged is exactly what needs pinning:
-        // there are now two producers of 422 for one input class. OptionalJsonConverter throws
-        // during model binding, before any action filter, so it answers first and names no field;
-        // this filter answers only when binding fails outright and names the JSON path. If that
-        // precedence ever swapped - the converter throwing JsonException, say - the wire shape would
-        // gain an `error.fields` member with nothing red to show for it.
+        // OptionalJsonConverter throws during binding, before this filter, so it answers first and names no field.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -302,10 +254,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task An_anonymous_caller_still_meets_401_before_this_refusal()
     {
-        // The pipeline's authentication floor, and the reason this is an action filter rather than
-        // anything earlier: an unbindable body on a route requiring authentication must answer 401,
-        // not 422. A 422 here would tell an anonymous caller that /api/vehicles exists and takes a
-        // body.
+        // Authentication runs first: an anonymous unbindable body must get 401, not a 422 revealing the route.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -327,12 +276,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task An_authenticated_caller_lacking_the_role_meets_this_refusal_before_403()
     {
-        // The deliberate half of the precedence, pinned so that moving it is visible. A client may
-        // not manage the fleet, and IAccessGuard would answer 403 - but there is no command to hand
-        // the service, so the adapter answers first. What the pipeline order protects is an
-        // unauthorized caller learning something about stored state; "your JSON does not parse" is
-        // a fact about the caller's own bytes and discloses nothing. The 401 row above is the line
-        // that does not move.
+        // Deliberate: the 422 precedes the guard's 403, since it discloses only the caller's own bytes.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -352,9 +296,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task An_unsupported_media_type_is_still_refused_as_415()
     {
-        // The framework's UnsupportedContentTypeFilter short-circuits before the binding filter
-        // runs, and must go on doing so: 415 says "send me different bytes", 422 says "send me
-        // different values", and a caller acting on the wrong one re-sends the same request.
+        // UnsupportedContentTypeFilter must keep answering 415 before the binding filter runs.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -374,7 +316,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
     [Fact]
     public async Task A_well_formed_body_still_reaches_the_action()
     {
-        // The other half of the claim: the filter is inert on everything that binds.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var factory = await ApiFactory.CreateAsync(postgres.ConnectionString, cancellationToken);
         using var client = factory.CreateClient();
@@ -393,15 +334,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         Assert.True(envelope.GetProperty("success").GetBoolean());
     }
 
-    /// <summary>
-    /// A payload the register endpoint accepts, spelled out rather than serialized from an object
-    /// so that the one well-formed row travels the same raw-string path as the malformed ones.
-    /// </summary>
-    /// <remarks>
-    /// The address is interpolated rather than substituted into a sentinel: a sentinel that is
-    /// later renamed or reformatted fails open, posting a literal placeholder as the email and
-    /// leaving this row green for the wrong reason.
-    /// </remarks>
+    // Interpolated rather than a sentinel replaced later, so a renamed sentinel can't fail open.
     private static string RegistrationJson(string email) => $$"""
         {
           "firstName": "Олена",
@@ -413,14 +346,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         }
         """;
 
-    /// <summary>
-    /// A vehicle to aim a <c>PUT</c> at, created through the real create route.
-    /// </summary>
-    /// <remarks>
-    /// Seeded over HTTP rather than into the database, so the row the update targets is one the
-    /// adapter itself produced. Sent through <c>FleetApi.SendAsync</c>, because this payload is
-    /// well-formed and has no reason to travel the raw-string path the refusal rows need.
-    /// </remarks>
     private static async Task<int> CreateVehicleAsync(
         HttpClient client,
         string token,
@@ -446,7 +371,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         return data.GetProperty("id").GetInt32();
     }
 
-    /// <summary>One POST carrying a raw string as <c>application/json</c>.</summary>
     private static Task<HttpResponseMessage> PostJsonAsync(
         HttpClient client,
         string path,
@@ -455,14 +379,7 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         CancellationToken cancellationToken) =>
         SendJsonAsync(client, HttpMethod.Post, path, token, json, cancellationToken);
 
-    /// <summary>
-    /// One request carrying a raw string as <c>application/json</c>.
-    /// </summary>
-    /// <remarks>
-    /// Built by hand rather than through <c>FleetApi.SendAsync</c>, which serializes an object and
-    /// therefore cannot send the shapes this suite is about: nothing at all, something that is not
-    /// JSON, a literal null, and a field of the wrong type.
-    /// </remarks>
+    // Built by hand: FleetApi.SendAsync serializes an object and can't send these malformed shapes.
     private static async Task<HttpResponseMessage> SendJsonAsync(
         HttpClient client,
         HttpMethod method,
@@ -484,15 +401,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         return await client.SendAsync(request, cancellationToken);
     }
 
-    /// <summary>
-    /// Asserts the 422 envelope, and that nothing framework-shaped rode along with it.
-    /// </summary>
-    /// <remarks>
-    /// No internals and no untranslated text are the point of the negative half: the pipeline knows
-    /// the parser's message, the JSON path and the CLR type of the command, and none of the three
-    /// may reach a client. Asserting only the code and status would leave that free to regress
-    /// silently.
-    /// </remarks>
     private static async Task<JsonElement> AssertRefusedAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
@@ -515,7 +423,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
 
         Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("message").GetString()));
 
-        // No ProblemDetails, no model-state prose, no JSON path, no type or stack frame.
         foreach (var forbidden in (string[])
                  [
                      "traceId",
@@ -534,15 +441,6 @@ public class RequestBodyBindingTests(PostgresFixture postgres)
         return envelope;
     }
 
-    /// <summary>
-    /// Asserts the refusal named no field at all.
-    /// </summary>
-    /// <remarks>
-    /// A bodiless request carries no JSON path, so the filter has no name for the input and the
-    /// caller is better served by silence than by a key invented from the CLR type - a name the
-    /// caller's form does not have. Asserted rather than assumed, because the other rows all read
-    /// <c>error.fields</c> expecting a key, and the invention would otherwise go unnoticed.
-    /// </remarks>
     private static void AssertNamesNoField(JsonElement envelope) =>
         Assert.False(
             envelope.GetProperty("error").TryGetProperty("fields", out var fields),

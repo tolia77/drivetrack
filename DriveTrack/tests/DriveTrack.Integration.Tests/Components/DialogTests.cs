@@ -5,22 +5,8 @@ using Microsoft.AspNetCore.Components;
 
 namespace DriveTrack.Integration.Tests.Components;
 
-/// <summary>
-/// The shared dialog and the confirmation built on it.
-/// <para>
-/// Two halves, because the guarantees live in two places. What the markup promises — the modal
-/// role, the label wired to the heading, the destructive confirm beside a distinct cancel — is
-/// asserted against real rendered HTML through <see cref="ComponentRenderer"/>. What only a browser
-/// can produce — Escape, a click on the backdrop — is asserted one level down, against the listener
-/// in the component's own module, because no harness here can press a key.
-/// </para>
-/// <para>
-/// Focus trapping and focus restoration are asserted by neither: they are the native modal
-/// <c>&lt;dialog&gt;</c> element's contract rather than ours, and the only thing this suite can
-/// honestly check is that the component opens with <c>showModal()</c> and never with the
-/// <c>open</c> attribute, which is what buys them.
-/// </para>
-/// </summary>
+// Escape and backdrop behaviour is asserted against the JS module source, since no harness here can
+// press a key. Focus trapping comes from the native showModal(), so only that call is checked.
 public class DialogTests
 {
     [Fact]
@@ -37,8 +23,6 @@ public class DialogTests
         Assert.Contains(@"aria-modal=""true""", html, StringComparison.Ordinal);
         Assert.Contains("Тіло діалогу", html, StringComparison.Ordinal);
 
-        // The label has to point at THIS dialog's heading, so the id is read out of the rendered
-        // attribute and looked for on the rendered element rather than assumed.
         var labelledBy = Regex.Match(
             html,
             @"aria-labelledby=""(?<id>[^""]+)""",
@@ -64,9 +48,7 @@ public class DialogTests
     [Fact]
     public async Task The_dialog_is_never_rendered_already_open()
     {
-        // The focus guarantees come from showModal(). A dialog rendered with the `open`
-        // attribute is displayed non-modally: no focus trap, no backdrop, no Escape - and it looks
-        // right on screen, which is why this is asserted rather than reviewed.
+        // A dialog with the open attribute is non-modal (no focus trap, backdrop or Escape) yet looks right.
         var html = await ComponentRenderer.RenderAsync<DtDialog>(new Dictionary<string, object?>
         {
             ["Title"] = "Заголовок",
@@ -85,16 +67,11 @@ public class DialogTests
     [Fact]
     public void The_module_reports_every_dismissal_to_dotnet()
     {
-        // Escape, the backdrop and the close action all raise the element's own `close` event, so
-        // one listener is the whole notification path. Reading it here is the only way to assert it
-        // without a browser.
         var module = SharedMarkup.ReadShared("DtDialog.razor.js");
 
         Assert.Contains(@"addEventListener(""close""", module, StringComparison.Ordinal);
         Assert.Contains(@"invokeMethodAsync(""NotifyClosedAsync"")", module, StringComparison.Ordinal);
 
-        // And the component has to offer the method the module names, or the call is a run-time
-        // error nobody sees until a dialog is dismissed.
         Assert.Contains(
             "public Task NotifyClosedAsync()",
             SharedMarkup.ReadShared("DtDialog.razor"),
@@ -104,9 +81,7 @@ public class DialogTests
     [Fact]
     public void A_click_closes_the_dialog_only_when_it_lands_on_the_backdrop()
     {
-        // The backdrop is not a child element - a click on it reports the dialog itself as the
-        // target - so the identity check IS the guard. Without it every click inside the panel
-        // would close the dialog, including the one on the confirm button.
+        // A backdrop click targets the dialog itself, so the identity check is the guard.
         var module = SharedMarkup.ReadShared("DtDialog.razor.js");
 
         const string Guard = "backdropPress && event.target === element";
@@ -120,8 +95,6 @@ public class DialogTests
 
         Assert.True(close > guard, "Nothing closes the dialog after the backdrop guard.");
 
-        // Nothing but the block opener may sit between the two, or the close is not actually
-        // governed by the guard - it merely follows it in the file.
         var between = module[(guard + Guard.Length)..close];
 
         Assert.DoesNotContain(";", between, StringComparison.Ordinal);
@@ -130,11 +103,8 @@ public class DialogTests
     [Fact]
     public void A_press_closes_the_dialog_only_when_it_began_and_ended_on_the_backdrop()
     {
-        // A drag across the panel's edge in either direction fires its click on the dialog itself -
-        // the nearest common ancestor of the press and the release. Judged on the click alone it
-        // closes the dialog and throws the form away, so the press's origin is recorded on
-        // pointerdown, its end on pointerup, and the click consults both.
-        // Read as source: there is no JavaScript runner in this solution.
+        // A drag across the panel edge clicks the dialog itself, so the click checks where the press
+        // started and ended. Read as source: there is no JavaScript runner in this solution.
         var module = SharedMarkup.ReadShared("DtDialog.razor.js");
 
         Assert.Matches(@"addEventListener\(\s*""pointerdown""", module);
@@ -146,9 +116,7 @@ public class DialogTests
             @"releasedOnBackdrop\s*=\s*event\.target\s*===\s*element",
             HandlerBody(module, "onPointerUp"));
 
-        // Within the click handler itself, so the declarations above it cannot satisfy these: the
-        // guard needs both halves, and both flags reset on every click, or one backdrop press would
-        // license the next drag across the edge.
+        // Checked inside the click handler: both flags must reset on every click.
         var click = HandlerBody(module, "onClick");
 
         Assert.Matches(@"backdropPress\s*=\s*pressedOnBackdrop\s*&&\s*releasedOnBackdrop", click);
@@ -161,19 +129,14 @@ public class DialogTests
     {
         var html = await RenderConfirmationAsync();
 
-        // Inside the shared dialog rather than beside it: the confirmation must not be a second
-        // dialog implementation with its own idea of what modal means.
         Assert.Contains("<dialog", html, StringComparison.Ordinal);
         Assert.Contains("Цю дію не можна скасувати.", html, StringComparison.Ordinal);
 
         var confirm = SharedMarkup.ElementWithClass(html, "button", "dt-confirm-accept");
         var cancel = SharedMarkup.ElementWithClass(html, "button", "dt-confirm-cancel");
 
-        // Destructive actions are red, and the themed Bootstrap variant is where that
-        // colour comes from.
         Assert.Contains("btn-danger", html, StringComparison.Ordinal);
 
-        // An icon AND text. Either on its own is a guess.
         Assert.Contains("<svg", confirm, StringComparison.Ordinal);
 
         var confirmText = SharedMarkup.TextOf(confirm);
@@ -184,7 +147,6 @@ public class DialogTests
         Assert.True(SharedMarkup.IsUkrainian(cancelText), $"Cancel reads '{cancelText}'.");
         Assert.False(SharedMarkup.HasLatinWord(cancelText), $"Cancel reads '{cancelText}'.");
 
-        // Distinct, not two spellings of the same action.
         Assert.NotEqual(confirmText, cancelText, StringComparer.Ordinal);
     }
 
@@ -193,10 +155,7 @@ public class DialogTests
     [InlineData("dt-confirm-cancel", "CancelAsync")]
     public void Each_action_is_bound_to_the_handler_that_matches_its_label(string className, string handler)
     {
-        // Which button calls which handler, not merely that both handlers exist and behave. Swap
-        // the two bindings and cancel deletes while confirm does nothing - and every other
-        // assertion in this class, which reads the method bodies rather than the markup that
-        // reaches them, keeps passing.
+        // Checked on the markup: swapped bindings would pass every method-body assertion.
         var source = SharedMarkup.ReadShared("DtConfirmDialog.razor");
 
         var button = Regex.Match(
@@ -212,16 +171,10 @@ public class DialogTests
     [Fact]
     public async Task A_confirmation_offers_one_way_to_decline_rather_than_two()
     {
-        // The shared dialog renders a close action of its own only when the screen supplied none.
-        // A confirmation supplies cancel, so a second dismissing button beside it would be exactly
-        // the ambiguity the component exists to remove.
         var confirmation = await RenderConfirmationAsync();
 
         Assert.DoesNotContain("dt-dialog-close", confirmation, StringComparison.Ordinal);
 
-        // And a dialog that brings no actions of its own draws no foot either: the head's dismiss
-        // is the way out, and a Close button below it was that same act a second time. What has to
-        // stay is the dismiss, on both.
         var plain = await ComponentRenderer.RenderAsync<DtDialog>(new Dictionary<string, object?>
         {
             ["Title"] = "Заголовок",
@@ -238,8 +191,6 @@ public class DialogTests
     {
         var source = SharedMarkup.ReadShared("DtConfirmDialog.razor");
 
-        // One call site, and it is the confirm path. A second one - a stray invocation on close,
-        // say - is exactly the defect this guards, and it would look harmless in review.
         Assert.Equal(1, SharedMarkup.Occurrences(source, "OnConfirmed.InvokeAsync()"));
 
         var confirmMethod = source.IndexOf("private async Task ConfirmAsync()", StringComparison.Ordinal);
@@ -248,18 +199,13 @@ public class DialogTests
         Assert.True(confirmMethod >= 0, "DtConfirmDialog has no ConfirmAsync.");
         Assert.True(invocation > confirmMethod, "The confirm callback is raised outside ConfirmAsync.");
 
-        // The cancel action closes and nothing else.
         Assert.Contains("private Task CancelAsync() => CloseAsync();", source, StringComparison.Ordinal);
 
-        // Once per confirmation: the latch, and the reset that lets the same prompt be used again.
         Assert.Contains("if (_confirmed)", source, StringComparison.Ordinal);
         Assert.Contains("_confirmed = false;", source, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The body of the arrow-function handler <paramref name="name"/> declared inside <c>open()</c>,
-    /// up to the eight-space-indented close that ends a handler at that depth.
-    /// </summary>
+    // The body of handler name inside open(), up to the eight-space-indented close that ends it.
     private static string HandlerBody(string module, string name)
     {
         var start = module.IndexOf($"const {name} = (event) => {{", StringComparison.Ordinal);

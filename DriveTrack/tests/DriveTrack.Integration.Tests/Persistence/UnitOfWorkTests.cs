@@ -12,11 +12,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Integration.Tests.Persistence;
 
-/// <summary>
-/// One operation, one scope, one commit — and nothing left behind when the
-/// operation does not finish. The scope is the only thing standing between a multi-step write
-/// and a half-applied one, so it is asserted against a real database rather than a fake.
-/// </summary>
 public class UnitOfWorkTests(PostgresFixture postgres)
 {
     [Fact]
@@ -49,8 +44,7 @@ public class UnitOfWorkTests(PostgresFixture postgres)
 
             await unitOfWork.CommitAsync(cancellationToken);
 
-            // The timeline entry needs the delivery's key, so it is a second scope - which is
-            // exactly the shape a real operation takes when it reacts to a committed write.
+            // The timeline entry needs the delivery's key, so it is a second scope.
             await using var second = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
             second.TimelineEntries.Add(Seed.NewTimelineEntry(delivery.Id, new UserId(userId)));
             await second.CommitAsync(cancellationToken);
@@ -83,7 +77,6 @@ public class UnitOfWorkTests(PostgresFixture postgres)
 
         await using (var unitOfWork = await database.UnitOfWorkFactory.CreateAsync(cancellationToken))
         {
-            // A legal write...
             unitOfWork.Vehicles.Add(new Vehicle
             {
                 Model = "Citroen Jumper",
@@ -93,7 +86,6 @@ public class UnitOfWorkTests(PostgresFixture postgres)
                 NextMaintenanceDate = null,
             });
 
-            // ...followed by one the rating check refuses.
             unitOfWork.Reviews.Add(new Review
             {
                 DeliveryId = deliveryId,
@@ -109,8 +101,6 @@ public class UnitOfWorkTests(PostgresFixture postgres)
 
         await using var context = await database.CreateContextAsync(cancellationToken);
 
-        // The legal half is gone too. Without the transaction the vehicle would be
-        // sitting there, committed, with nothing that references it.
         Assert.Equal(0, await context.Vehicles.CountAsync(cancellationToken));
         Assert.Equal(0, await context.Reviews.CountAsync(cancellationToken));
     }
@@ -125,9 +115,7 @@ public class UnitOfWorkTests(PostgresFixture postgres)
         {
             unitOfWork.Deliveries.Add(Seed.NewDelivery());
 
-            // No CommitAsync. An operation that throws before its commit takes this path, and
-            // rolling back has to be what happens by default rather than what a catch block
-            // remembers to do.
+            // No CommitAsync: rollback must be the default, not something a catch block remembers.
         }
 
         await using var context = await database.CreateContextAsync(cancellationToken);
@@ -167,12 +155,8 @@ public class UnitOfWorkTests(PostgresFixture postgres)
             actorUserId = user.Id;
         }
 
-        // A timeline entry is written inside the transaction of the change it records, so two
-        // entries appended by one operation share an instant exactly. The ids are assigned by
-        // hand, and the higher one is written first, so the rows sit on the page in the reverse
-        // of their append order: ordering by occurred_at alone returns "Second" first and the
-        // assertions below fail. Only the ThenBy(Id) tie-break makes this test pass, which is
-        // the whole point - seeding through EF would have let insertion order stand in for it.
+        // Entries from one operation share an instant. Ids are assigned by hand with the higher one
+        // written first, so only the ThenBy(Id) tie-break makes this pass.
         var instant = Seed.Instant.ToString("O", CultureInfo.InvariantCulture);
         await database.ExecuteAsync(
             $"""
@@ -196,13 +180,8 @@ public class UnitOfWorkTests(PostgresFixture postgres)
     [Fact]
     public async Task A_lost_update_leaves_as_a_conflict_rather_than_a_defect()
     {
-        // Two administrators editing the same account is the ordinary way to reach this, and the
-        // answer has to be 409: the request collided with a row somebody else changed first, and the
-        // caller's next move is to re-read and try again.
-        //
-        // The arm this covers is easy to lose, because DbUpdateConcurrencyException derives from
-        // DbUpdateException and the translator only recognises SQLSTATEs - so without an arm of its
-        // own it falls through as an unmodelled defect and leaves as a 500.
+        // DbUpdateConcurrencyException derives from DbUpdateException and carries no SQLSTATE, so it
+        // needs its own arm in the translator or it leaves as a 500.
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
 
@@ -213,12 +192,10 @@ public class UnitOfWorkTests(PostgresFixture postgres)
             userId = (await Seed.UserAsync(seedContext, cancellationToken)).Id;
         }
 
-        // The first scope reads the row and stages an edit against the stamp it read.
         await using var stale = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
 
         await stale.Users.UpdateNameAsync(new UserId(userId), "Перший", "Редактор", cancellationToken);
 
-        // The second commits first, moving the concurrency stamp the first scope is holding.
         await using (var winner = await database.UnitOfWorkFactory.CreateAsync(cancellationToken))
         {
             await winner.Users.SetPasswordAsync(new UserId(userId), "Winner-Passw0rd", cancellationToken);
@@ -230,10 +207,8 @@ public class UnitOfWorkTests(PostgresFixture postgres)
 
         Assert.Equal(ErrorCode.COMMON_CONFLICT, failure.Code);
 
-        // The cause is kept, so the log still carries the detail the envelope never shows.
         Assert.IsType<DbUpdateConcurrencyException>(failure.InnerException);
 
-        // And the losing edit landed nowhere: the row still reads as the winner left it.
         await using var context = await database.CreateContextAsync(cancellationToken);
         var user = await context.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
 
@@ -257,9 +232,7 @@ public class UnitOfWorkTests(PostgresFixture postgres)
 
         await using var unitOfWork = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
 
-        // These two lookups are the only ones in the system whose predicate compares a
-        // value-converted key, so they are the only place a converter or translation regression
-        // would show up before a caller tripped over it at runtime.
+        // The only lookups comparing a value-converted key, so the only place a converter regression shows.
         var client = await unitOfWork.Clients.GetByIdAsync(clientId, cancellationToken);
         var driver = await unitOfWork.Drivers.GetByIdAsync(driverId, cancellationToken);
 
@@ -269,7 +242,6 @@ public class UnitOfWorkTests(PostgresFixture postgres)
         Assert.NotNull(driver);
         Assert.Equal(driverId, driver.Id);
 
-        // And a miss is a miss, not an exception or the first row of the table.
         Assert.Null(await unitOfWork.Clients.GetByIdAsync(
             new ClientId(clientId.Value + 1000), cancellationToken));
         Assert.Null(await unitOfWork.Drivers.GetByIdAsync(
@@ -315,8 +287,7 @@ public class UnitOfWorkTests(PostgresFixture postgres)
             entries = await unitOfWork.TimelineEntries.ListForDeliveryAsync(deliveryId, cancellationToken);
         }
 
-        // The scope is gone, and the results are still readable - which is only true
-        // because nothing crossed the boundary holding a live context open.
+        // Still readable after the scope is gone, because nothing crossed the boundary holding a live context.
         Assert.NotNull(delivery2);
         Assert.Equal(deliveryId, delivery2.Id);
         Assert.Equal(50.4501, delivery2.PickupLocation.Latitude, 4);
