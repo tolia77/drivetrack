@@ -566,6 +566,37 @@
   <data name="DeleteDeliveryMessage" xml:space="preserve">
     <value>The delivery will be deleted together with its timeline, its proof of delivery and its review. The action cannot be undone.</value>
   </data>
+  <!-- The delivery details page and the board's link to it. -->
+  <data name="DeliveryOpen" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="DeliveryBack" xml:space="preserve">
+    <value>Back to deliveries</value>
+  </data>
+  <data name="DeliveryDetailsTitle" xml:space="preserve">
+    <value>Delivery #{0}</value>
+  </data>
+  <data name="Route" xml:space="preserve">
+    <value>Route</value>
+  </data>
+  <data name="RouteMapLabel" xml:space="preserve">
+    <value>Route map from the pickup point to the drop-off point</value>
+  </data>
+  <data name="Schedule" xml:space="preserve">
+    <value>Schedule</value>
+  </data>
+  <data name="People" xml:space="preserve">
+    <value>People</value>
+  </data>
+  <data name="DeliveredAt" xml:space="preserve">
+    <value>Delivered</value>
+  </data>
+  <data name="ProofNoneCaptured" xml:space="preserve">
+    <value>No proof of delivery was captured; the reason is in the delivery timeline.</value>
+  </data>
+  <data name="ProofNotYet" xml:space="preserve">
+    <value>Proof of delivery appears once the delivery is handed over.</value>
+  </data>
   <data name="VehicleCapacityHint" xml:space="preserve">
     <value>Load capacity of the chosen driver’s vehicle, kg:</value>
   </data>

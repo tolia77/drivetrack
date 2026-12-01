@@ -1,0 +1,464 @@
+@page "/deliveries/{Id:int}"
+@* Read-only: everything about one delivery. Edit, the timeline (status and notes) and delete open the
+   existing dialogs from the header; nothing on the page itself is editable.
+   Roles on [Authorize] only route a wrong role to /access-denied; IAccessGuard in the service decides.
+   Independent @@if blocks, not else: the localization scan reads a markup-level else as text. *@
+@attribute [Authorize(Roles = "Dispatcher,Admin")]
+@inject IDeliveryService Dispatch
+@inject IProofOfDeliveryService Proofs
+@inject ICurrentUser Caller
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject IStringLocalizer<UiText> Localizer
+@inherits CircuitScopedComponent
+
+<PageTitle>@PageName</PageTitle>
+
+<div class="dt-delivery-details">
+    <a class="dt-delivery-back" href="deliveries">
+        <Icon Name="IconName.Back" />@Localizer["DeliveryBack"]
+    </a>
+
+    <DtFailureBanner Failures="_failures" />
+
+    @if (_loading)
+    {
+        <p class="dt-delivery-details__loading" role="status">@Localizer["Loading"]</p>
+    }
+
+    @if (_delivery is { } delivery)
+    {
+        <div class="dt-page-head dt-delivery-details__head">
+            <div class="dt-delivery-details__title">
+                <h1 class="dt-type-h1">
+                    <Icon Name="IconName.Deliveries" />@PageName
+                </h1>
+                <DeliveryStatusLabel Status="delivery.Status" />
+                @if (delivery.IsOverdue)
+                {
+                    <DtBadge Variant="DtBadgeVariant.Overdue">@Localizer["Overdue"]</DtBadge>
+                }
+            </div>
+
+            <div class="dt-delivery-details__actions">
+                <button type="button" class="btn btn-secondary dt-delivery-edit" @onclick="OpenEditAsync">
+                    <Icon Name="IconName.Edit" />@Localizer["Edit"]
+                </button>
+                <button type="button" class="btn btn-outline-secondary dt-delivery-timeline" @onclick="OpenTimeline">
+                    <Icon Name="IconName.Timeline" />@Localizer["Timeline"]
+                </button>
+                @* Delete is admin-only; this hides, IAccessGuard decides. *@
+                @if (_isAdmin)
+                {
+                    <button type="button" class="btn btn-danger dt-delivery-delete" @onclick="OpenDeleteAsync">
+                        <Icon Name="IconName.Delete" />@Localizer["Delete"]
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="dt-delivery-details__grid">
+            <div class="dt-delivery-details__column">
+                <DtCard Title="@Localizer["Route"]" Icon="IconName.Location" Class="dt-delivery-route-card">
+                    <DtMap Value="delivery.Pickup.Point" Second="delivery.Dropoff.Point" Label="@Localizer["RouteMapLabel"]" />
+                    <ol class="dt-stops">
+                        <li class="dt-stop">
+                            <span class="dt-stop__mk" aria-hidden="true">A</span>
+                            <div>
+                                <span class="dt-stop__label">@Localizer["Pickup"]</span>
+                                <span class="dt-stop__address dt-delivery-pickup">@LocationText.Describe(delivery.Pickup)</span>
+                            </div>
+                        </li>
+                        <li class="dt-stop">
+                            <span class="dt-stop__mk dt-stop__mk--b" aria-hidden="true">B</span>
+                            <div>
+                                <span class="dt-stop__label">@Localizer["Dropoff"]</span>
+                                <span class="dt-stop__address dt-delivery-dropoff">@LocationText.Describe(delivery.Dropoff)</span>
+                            </div>
+                        </li>
+                    </ol>
+                </DtCard>
+
+                <DtCard Title="@Localizer["Package"]" Icon="IconName.Deliveries" Class="dt-delivery-package-card">
+                    <dl class="dt-facts">
+                        <dt>@Localizer["PackageDetails"]</dt>
+                        <dd>@delivery.PackageDetails</dd>
+
+                        <dt>@Localizer["PackageWeightKg"]</dt>
+                        <dd>@Weight(delivery)</dd>
+
+                        <dt>@Localizer["DeliveryNotes"]</dt>
+                        <dd>@Notes(delivery)</dd>
+                    </dl>
+                </DtCard>
+
+                <DtCard Title="@Localizer["TimelineTitle"]" Icon="IconName.Timeline" Class="dt-delivery-history-card">
+                    @if (_entries.Count == 0)
+                    {
+                        <p class="dt-delivery-details__empty">@Localizer["TimelineEmpty"]</p>
+                    }
+
+                    @if (_entries.Count > 0)
+                    {
+                        <ol class="dt-delivery-history">
+                            @* Oldest first, as the repository ordered them; nothing re-sorts. *@
+                            @foreach (var entry in _entries)
+                            {
+                                <DtTimelineEntry PreviousStatus="entry.PreviousStatus"
+                                                 NewStatus="entry.NewStatus"
+                                                 When="@Occurred(entry)"
+                                                 Note="@entry.Note"
+                                                 Current="IsCurrent(entry)">
+                                    <Actor>
+                                        @* A null name means withheld, not missing; the role badge shows either way. *@
+                                        @if (entry.ActorName is not null)
+                                        {
+                                            <span class="dt-delivery-history__actor">@entry.ActorName</span>
+                                        }
+                                        @if (entry.ActorRole == UserRole.Admin)
+                                        {
+                                            <DtBadge Variant="DtBadgeVariant.Role">@Localizer["RoleAdmin"]</DtBadge>
+                                        }
+                                        @if (entry.ActorRole == UserRole.Dispatcher)
+                                        {
+                                            <DtBadge Variant="DtBadgeVariant.Role">@Localizer["RoleDispatcher"]</DtBadge>
+                                        }
+                                        @if (entry.ActorRole == UserRole.Driver)
+                                        {
+                                            <DtBadge Variant="DtBadgeVariant.Role">@Localizer["RoleDriver"]</DtBadge>
+                                        }
+                                        @if (entry.ActorRole == UserRole.Client)
+                                        {
+                                            <DtBadge Variant="DtBadgeVariant.Role">@Localizer["RoleClient"]</DtBadge>
+                                        }
+                                    </Actor>
+                                </DtTimelineEntry>
+                            }
+                        </ol>
+                    }
+                </DtCard>
+            </div>
+
+            <div class="dt-delivery-details__column">
+                <DtCard Title="@Localizer["Schedule"]" Icon="IconName.Shifts" Class="dt-delivery-schedule-card">
+                    <dl class="dt-facts dt-facts--narrow">
+                        <dt>@Localizer["DeliveryWindow"]</dt>
+                        <dd class="dt-delivery-window">
+                            @* The from/until word is rendered here: a key resolved only in code is invisible to the catalogue check. *@
+                            @if (delivery.WindowEarliestAt is not null && delivery.WindowLatestAt is null)
+                            {
+                                <span>@Localizer["WindowFrom"]</span>
+                            }
+                            @if (delivery.WindowEarliestAt is null && delivery.WindowLatestAt is not null)
+                            {
+                                <span>@Localizer["WindowUntil"]</span>
+                            }
+                            @Window(delivery)
+                        </dd>
+
+                        @* A property, not a call: the localization scan stops at the first closing parenthesis. *@
+                        @if (Delivered is { } delivered)
+                        {
+                            <dt>@Localizer["DeliveredAt"]</dt>
+                            <dd class="dt-delivery-delivered-at">@Moment(delivered)</dd>
+                        }
+
+                        <dt>@Localizer["CreatedAt"]</dt>
+                        <dd>@Moment(delivery.CreatedAt)</dd>
+                    </dl>
+                </DtCard>
+
+                <DtCard Title="@Localizer["People"]" Icon="IconName.Clients" Class="dt-delivery-people-card">
+                    <div class="dt-people">
+                        <div class="dt-person">
+                            <span class="dt-avatar" aria-hidden="true">@Initials(delivery.Driver)</span>
+                            <span>
+                                <span class="dt-person__role">@Localizer["Driver"]</span>
+                                @if (delivery.Driver is null)
+                                {
+                                    <span class="dt-person__name dt-muted">@Localizer["NoDriver"]</span>
+                                }
+                                @if (delivery.Driver is not null)
+                                {
+                                    <span class="dt-person__name">@delivery.Driver.Name</span>
+                                }
+                            </span>
+                        </div>
+                        <div class="dt-person">
+                            <span class="dt-avatar" aria-hidden="true">@Initials(delivery.Client)</span>
+                            <span>
+                                <span class="dt-person__role">@Localizer["Client"]</span>
+                                @if (delivery.Client is null)
+                                {
+                                    <span class="dt-person__name dt-muted">@Localizer["NoClient"]</span>
+                                }
+                                @if (delivery.Client is not null)
+                                {
+                                    <span class="dt-person__name">@delivery.Client.Name</span>
+                                }
+                            </span>
+                        </div>
+                    </div>
+                </DtCard>
+
+                <DtCard Title="@Localizer["ProofViewTitle"]" Icon="IconName.Proof" Class="dt-delivery-proof-card">
+                    @* ProofView reports a missing proof as an error, so it is built only when one exists;
+                       its own load failure stays inside this card. A delivery can be Delivered without a
+                       proof (a note recorded the reason), which reads as its own line, not as an error. *@
+                    @if (_hasProof)
+                    {
+                        <ProofView DeliveryId="delivery.Id" />
+                    }
+                    @if (!_hasProof && delivery.Status == DeliveryStatus.Delivered)
+                    {
+                        <p class="dt-delivery-details__empty dt-delivery-no-proof">@Localizer["ProofNoneCaptured"]</p>
+                    }
+                    @if (delivery.Status != DeliveryStatus.Delivered)
+                    {
+                        <p class="dt-delivery-details__empty dt-delivery-no-proof">@Localizer["ProofNotYet"]</p>
+                    }
+                </DtCard>
+            </div>
+        </div>
+    }
+</div>
+
+@if (_delivery is not null)
+{
+    <DeliveryFormDialog @ref="_formDialog" OnSaved="LoadAsync" />
+}
+
+@* Built only when opened and dropped on close, so each open is a fresh read. *@
+@if (_timelineOpen && _delivery is { } open)
+{
+    <DeliveryTimeline DeliveryId="open.Id"
+                      Status="open.Status"
+                      AllowStatusChange="true"
+                      OnChanged="LoadAsync"
+                      OnClosed="CloseTimeline" />
+}
+
+@if (_isAdmin && _delivery is not null)
+{
+    <DtConfirmDialog @ref="_deleteDialog"
+                     Title="@Localizer["DeleteDeliveryTitle"]"
+                     Message="@Localizer["DeleteDeliveryMessage"]"
+                     OnConfirmed="ConfirmDeleteAsync" />
+}
+
+@code {
+    private DeliverySummary? _delivery;
+    private IReadOnlyList<TimelineEntryView> _entries = [];
+    private IReadOnlyList<ScreenFailure> _failures = [];
+    private bool _loading = true;
+    private bool _isAdmin;
+    private bool _timelineOpen;
+
+    // Whether a proof exists to show; read only for a Delivered delivery.
+    private bool _hasProof;
+
+    private int _currentEntry = -1;
+
+    // Which delivery the page last read, so a re-render with the same id does not read again.
+    private int? _loaded;
+
+    private DeliveryFormDialog? _formDialog;
+    private DtConfirmDialog? _deleteDialog;
+
+    // The hosted form, so a test can drive its save; the page itself reaches it only through the Edit action.
+    internal DeliveryFormDialog? FormDialog => _formDialog;
+
+    [Parameter]
+    public int Id { get; set; }
+
+    private string PageName => string.Format(
+        System.Globalization.CultureInfo.CurrentCulture,
+        Localizer["DeliveryDetailsTitle"].Value,
+        Id);
+
+    protected override void OnInitialized()
+    {
+        // The circuit outlives the request, so the cookie may be gone; raising the code routes it through the session-expiry boundary.
+        if (!Caller.IsAuthenticated)
+        {
+            throw new ForbiddenException(
+                ErrorCode.AUTH_UNAUTHENTICATED,
+                "The circuit has no authenticated caller: the session cookie is gone.");
+        }
+
+        // After the authenticated check: ICurrentUser.Role throws for an anonymous caller.
+        _isAdmin = Caller.Role == UserRole.Admin;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == Id)
+        {
+            return;
+        }
+
+        _loaded = Id;
+        _delivery = null;
+        _entries = [];
+        _timelineOpen = false;
+
+        await LoadAsync();
+    }
+
+    // Also the hook after an edit or a status change: the page shows the new values without a reload.
+    protected async Task LoadAsync()
+    {
+        // The first read shows the loading line; a refresh keeps the cards on screen until it lands.
+        var refreshing = _delivery is not null;
+
+        _loading = !refreshing;
+
+        try
+        {
+            var delivery = await Dispatch.GetAsync(Id, CircuitToken);
+            var entries = await Dispatch.ListTimelineAsync(Id, CircuitToken);
+            var hasProof = delivery.Status == DeliveryStatus.Delivered && await ProofExistsAsync(delivery.Id);
+
+            _delivery = delivery;
+            _entries = entries;
+            _currentEntry = DeliveryTimeline.CurrentEntry(entries);
+            _hasProof = hasProof;
+            _failures = [];
+        }
+        catch (DriveTrackException failure)
+        {
+            _failures = FailureKeys.For(failure);
+
+            // A failed refresh after a committed write keeps what is on screen and any open dialog;
+            // only the first read has no partial view: an unknown id shows the refusal and the way back.
+            if (!refreshing)
+            {
+                _delivery = null;
+                _entries = [];
+                _currentEntry = -1;
+                _hasProof = false;
+                _timelineOpen = false;
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // Not found means none was captured. Any other refusal still builds ProofView, which reports it inside the card.
+    private async Task<bool> ProofExistsAsync(int deliveryId)
+    {
+        try
+        {
+            await Proofs.GetAsync(deliveryId, CircuitToken);
+
+            return true;
+        }
+        catch (NotFoundException missing) when (missing.Code == ErrorCode.COMMON_NOT_FOUND)
+        {
+            return false;
+        }
+        catch (DriveTrackException)
+        {
+            return true;
+        }
+    }
+
+    // The timeline is the only record of the moment: the newest entry that moved the delivery to Delivered.
+    // None when the delivery is not Delivered now, so a later move back hides a stale time.
+    internal static DateTimeOffset? DeliveredAt(DeliverySummary delivery, IReadOnlyList<TimelineEntryView> entries)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (delivery.Status != DeliveryStatus.Delivered)
+        {
+            return null;
+        }
+
+        return entries.LastOrDefault(entry => entry.NewStatus == DeliveryStatus.Delivered)?.OccurredAt;
+    }
+
+    private DateTimeOffset? Delivered => _delivery is { } delivery ? DeliveredAt(delivery, _entries) : null;
+
+    // The first letter of each of the first two words that have one: «Квітка» gives К, not «, and a letter
+    // outside the BMP is taken whole rather than cut in half.
+    internal static string Initials(DeliveryParty? party)
+    {
+        if (party is null || string.IsNullOrWhiteSpace(party.Name))
+        {
+            return CellText.NoValue;
+        }
+
+        var letters = party.Name
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(word => word.EnumerateRunes().Where(System.Text.Rune.IsLetter).Cast<System.Text.Rune?>().FirstOrDefault())
+            .OfType<System.Text.Rune>()
+            .Take(2)
+            .Select(letter => System.Text.Rune.ToUpper(letter, System.Globalization.CultureInfo.CurrentCulture).ToString());
+
+        var initials = string.Concat(letters);
+
+        return initials.Length == 0 ? CellText.NoValue : initials;
+    }
+
+    // By reference: entries are records, and two identical notes are still two lines.
+    private bool IsCurrent(TimelineEntryView entry) =>
+        _currentEntry >= 0 && ReferenceEquals(_entries[_currentEntry], entry);
+
+    // Methods, not markup formatting: the localization scan would read a .ToString(...) tail as text.
+    // Local is the server's zone: Blazor Server's ToLocalTime resolves against the host.
+    private string Occurred(TimelineEntryView entry) => Moment(entry.OccurredAt);
+
+    private string Moment(DateTimeOffset instant) => CellText.Moment(instant.ToLocalTime(), Clock);
+
+    private string Window(DeliverySummary delivery) =>
+        CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock);
+
+    private static string Weight(DeliverySummary delivery) =>
+        delivery.PackageWeightKg.ToString("0.###", System.Globalization.CultureInfo.CurrentCulture);
+
+    private static string Notes(DeliverySummary delivery) =>
+        string.IsNullOrWhiteSpace(delivery.DeliveryNotes) ? CellText.NoValue : delivery.DeliveryNotes;
+
+    protected async Task OpenEditAsync()
+    {
+        if (_delivery is { } delivery && _formDialog is not null)
+        {
+            await _formDialog.OpenEditAsync(delivery);
+        }
+    }
+
+    protected void OpenTimeline() => _timelineOpen = true;
+
+    // Dropping the panel disposes it, so the next open reads fresh instead of reusing stale state.
+    private void CloseTimeline() => _timelineOpen = false;
+
+    private async Task OpenDeleteAsync()
+    {
+        _failures = [];
+
+        if (_deleteDialog is not null)
+        {
+            await _deleteDialog.ShowAsync();
+        }
+    }
+
+    protected async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Dispatch.DeleteAsync(Id, CircuitToken);
+        }
+        catch (DriveTrackException failure)
+        {
+            _failures = FailureKeys.For(failure);
+
+            return;
+        }
+
+        // The delivery is gone, so the board is the only place left to stand.
+        Navigation.NavigateTo("deliveries");
+    }
+}

@@ -580,6 +580,37 @@
   <data name="DeleteDeliveryMessage" xml:space="preserve">
     <value>Доставку буде видалено разом з її історією, підтвердженням вручення та відгуком. Дію не можна скасувати.</value>
   </data>
+  <!-- The delivery details page and the board's link to it. -->
+  <data name="DeliveryOpen" xml:space="preserve">
+    <value>Відкрити</value>
+  </data>
+  <data name="DeliveryBack" xml:space="preserve">
+    <value>До доставок</value>
+  </data>
+  <data name="DeliveryDetailsTitle" xml:space="preserve">
+    <value>Доставка №{0}</value>
+  </data>
+  <data name="Route" xml:space="preserve">
+    <value>Маршрут</value>
+  </data>
+  <data name="RouteMapLabel" xml:space="preserve">
+    <value>Мапа маршруту від місця забирання до місця доставляння</value>
+  </data>
+  <data name="Schedule" xml:space="preserve">
+    <value>Розклад</value>
+  </data>
+  <data name="People" xml:space="preserve">
+    <value>Учасники</value>
+  </data>
+  <data name="DeliveredAt" xml:space="preserve">
+    <value>Вручено</value>
+  </data>
+  <data name="ProofNoneCaptured" xml:space="preserve">
+    <value>Підтвердження вручення не зафіксовано; причину вказано в історії доставки.</value>
+  </data>
+  <data name="ProofNotYet" xml:space="preserve">
+    <value>Підтвердження з’явиться після вручення доставки.</value>
+  </data>
   <!-- The capacity rule's second figure: the envelope carries one message per code, so the capacity the
        dispatcher is about to exceed is shown beside the weight instead. -->
   <data name="VehicleCapacityHint" xml:space="preserve">

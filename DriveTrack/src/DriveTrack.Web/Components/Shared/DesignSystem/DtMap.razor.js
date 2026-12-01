@@ -39,7 +39,30 @@ async function library() {
     return leaflet;
 }
 
-export async function create(containerId, dotNetRef, latitude, longitude, zoom, picker) {
+// A route draws its two ends as lettered pins rather than two identical default markers. The
+// pin's look lives in DtMap.razor.css under ::deep, as Leaflet's DOM carries no scope attribute.
+const pinSize = 28;
+
+function pin(L, letter, modifier) {
+    return L.divIcon({
+        className: "dt-route-pin" + (modifier ? " " + modifier : ""),
+        html: letter,
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2],
+    });
+}
+
+// Padding in pixels so neither pin sits on the map's edge.
+const routePadding = [40, 40];
+
+function fitRoute(handle) {
+    handle.map.fitBounds(
+        [handle.marker.getLatLng(), handle.second.getLatLng()],
+        { padding: routePadding, maxZoom: 16 });
+}
+
+// `second` is { latitude, longitude } or null; null keeps the single-marker map every picker uses.
+export async function create(containerId, dotNetRef, latitude, longitude, zoom, picker, second = null) {
     const L = await library();
     const container = document.getElementById(containerId);
 
@@ -51,8 +74,18 @@ export async function create(containerId, dotNetRef, latitude, longitude, zoom, 
 
     L.tileLayer(tileUrl, { attribution: tileAttribution, maxZoom }).addTo(map);
 
-    const marker = L.marker([latitude, longitude]).addTo(map);
+    const marker = second
+        ? L.marker([latitude, longitude], { icon: pin(L, "A", null), keyboard: false }).addTo(map)
+        : L.marker([latitude, longitude]).addTo(map);
     const handle = { map, marker };
+
+    if (second) {
+        handle.second = L.marker(
+            [second.latitude, second.longitude],
+            { icon: pin(L, "B", "dt-route-pin--b"), keyboard: false }).addTo(map);
+
+        fitRoute(handle);
+    }
 
     // Leaflet measures the container once. Pickers are created inside a display:none dialog, so
     // re-measure whenever the element is resized (dialog open, responsive reflow, window resize).
@@ -64,6 +97,11 @@ export async function create(containerId, dotNetRef, latitude, longitude, zoom, 
             }
 
             map.invalidateSize();
+
+            // Fitted against the real size: a fit made while the element measured differently is off.
+            if (handle.second) {
+                fitRoute(handle);
+            }
         });
 
         handle.resizeObserver.observe(container);
@@ -86,13 +124,21 @@ export async function create(containerId, dotNetRef, latitude, longitude, zoom, 
     return handle;
 }
 
-export function setView(handle, latitude, longitude) {
+export function setView(handle, latitude, longitude, second = null) {
     if (!handle) {
         return;
     }
 
-    handle.map.setView([latitude, longitude]);
     handle.marker.setLatLng([latitude, longitude]);
+
+    if (handle.second && second) {
+        handle.second.setLatLng([second.latitude, second.longitude]);
+        fitRoute(handle);
+
+        return;
+    }
+
+    handle.map.setView([latitude, longitude]);
 }
 
 export function destroy(handle) {

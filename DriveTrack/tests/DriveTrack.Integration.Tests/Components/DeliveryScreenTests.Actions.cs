@@ -22,7 +22,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -111,15 +111,18 @@ public partial class DeliveryScreenTests
     }
 
     [Fact]
-    public async Task A_location_cell_is_an_action_on_every_screen_that_shows_one()
+    public async Task A_location_cell_is_an_action_on_the_own_deliveries_screen_and_a_plain_line_on_the_board()
     {
-        // Static rendering cannot click, so this asserts the cell is a button.
+        // Static rendering cannot click, so this asserts the cell is a button. The board's route is text:
+        // the full addresses and the map are on the details page the row leads to.
         var dispatch = await RenderDeliveriesAsync(UserRole.Dispatcher);
         var driver = await RenderMyDeliveriesAsync(StubDeliveryService.Assigned);
         var customer = await RenderMyDeliveriesAsync(StubDeliveryService.Assigned, UserRole.Client);
 
         Assert.Contains("dt-delivery-pickup", dispatch, StringComparison.Ordinal);
         Assert.Contains("dt-delivery-dropoff", dispatch, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"<button type=""button"" class=""btn btn-link btn-sm dt-delivery-pickup", dispatch, StringComparison.Ordinal);
+        Assert.DoesNotContain("Розташування на мапі", dispatch, StringComparison.Ordinal);
 
         Assert.Contains("dt-my-delivery-pickup", driver, StringComparison.Ordinal);
         Assert.Contains("dt-my-delivery-dropoff", driver, StringComparison.Ordinal);
@@ -139,27 +142,32 @@ public partial class DeliveryScreenTests
     }
 
     [Fact]
-    public async Task Both_screens_offer_the_timeline_and_neither_pays_for_it_until_it_is_opened()
+    public async Task The_timeline_is_offered_where_a_delivery_is_opened_and_nobody_pays_for_the_panel_until_then()
     {
-        // The panel is built only once a row is chosen; one per row would read the timeline per row.
+        // The panel is built only once it is opened; one per row would read the timeline per row. The board
+        // offers it no longer: its rows lead to the details page, which carries the action.
         var dispatch = await RenderDeliveriesAsync(UserRole.Dispatcher);
+        var details = await RenderDetailsAsync(UserRole.Dispatcher);
         var mine = await RenderMyDeliveriesAsync(StubDeliveryService.Assigned);
 
-        Assert.Contains("dt-delivery-timeline", dispatch, StringComparison.Ordinal);
+        Assert.DoesNotContain("dt-delivery-timeline", dispatch, StringComparison.Ordinal);
+        Assert.Contains("dt-delivery-timeline", details, StringComparison.Ordinal);
         Assert.Contains("dt-delivery-timeline", mine, StringComparison.Ordinal);
 
         Assert.DoesNotContain("dt-timeline-list", dispatch, StringComparison.Ordinal);
+        Assert.DoesNotContain("dt-timeline-list", details, StringComparison.Ordinal);
         Assert.DoesNotContain("dt-timeline-list", mine, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Both_screens_offer_the_proof_and_only_the_driver_is_offered_the_capture()
+    public async Task The_own_screens_offer_the_proof_and_only_the_driver_is_offered_the_capture()
     {
+        // The dispatcher reads the proof on the details page (DeliveryDetailsScreenTests), not from a board row.
         var dispatch = await RenderDeliveriesAsync(UserRole.Dispatcher);
         var driver = await RenderMyDeliveriesAsync(StubDeliveryService.Assigned);
         var customer = await RenderMyDeliveriesAsync(StubDeliveryService.Assigned, UserRole.Client);
 
-        Assert.Contains("dt-proof-open", dispatch, StringComparison.Ordinal);
+        Assert.DoesNotContain("dt-proof-open", dispatch, StringComparison.Ordinal);
         Assert.Contains("dt-proof-open", driver, StringComparison.Ordinal);
         Assert.Contains("dt-proof-open", customer, StringComparison.Ordinal);
 
@@ -198,8 +206,8 @@ public partial class DeliveryScreenTests
     [Fact]
     public async Task Only_an_administrator_is_offered_the_deletion_prompt()
     {
-        var admin = await RenderDeliveriesAsync(UserRole.Admin);
-        var dispatcher = await RenderDeliveriesAsync(UserRole.Dispatcher);
+        var admin = await RenderDetailsAsync(UserRole.Admin);
+        var dispatcher = await RenderDetailsAsync(UserRole.Dispatcher);
 
         Assert.Contains("dt-delivery-delete", admin, StringComparison.Ordinal);
         Assert.Contains("dt-confirm-accept", admin, StringComparison.Ordinal);

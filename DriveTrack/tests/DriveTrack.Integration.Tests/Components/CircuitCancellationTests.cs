@@ -25,6 +25,8 @@ public class CircuitCancellationTests
         "DriveTrack.Web.Components.Pages.Admin.NotificationsPage",
         "DriveTrack.Web.Components.Pages.Dashboard.DashboardPage",
         "DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage",
+        "DriveTrack.Web.Components.Pages.Deliveries.DeliveryDetailsPage",
+        "DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog",
         "DriveTrack.Web.Components.Pages.Deliveries.DeliveryTimeline",
         "DriveTrack.Web.Components.Pages.Drivers.DriversPage",
         "DriveTrack.Web.Components.Pages.HomePage",

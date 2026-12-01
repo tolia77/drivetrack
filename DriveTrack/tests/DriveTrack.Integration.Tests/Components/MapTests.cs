@@ -49,17 +49,31 @@ public class MapTests
         var module = SharedMarkup.ReadShared("DtMap.razor.js");
 
         Assert.Contains(
-            @"""create"", _containerId, _self, latitude, longitude, Zoom, Picker",
+            @"""create"", _containerId, _self, latitude, longitude, Zoom, Picker, Point(Second)",
             component,
             StringComparison.Ordinal);
 
         Assert.Contains(
-            "export async function create(containerId, dotNetRef, latitude, longitude, zoom, picker)",
+            "export async function create(containerId, dotNetRef, latitude, longitude, zoom, picker, second = null)",
             module,
             StringComparison.Ordinal);
 
-        Assert.Contains(@"""setView"", _handle, value.Latitude, value.Longitude", component, StringComparison.Ordinal);
-        Assert.Contains("export function setView(handle, latitude, longitude)", module, StringComparison.Ordinal);
+        Assert.Contains(@"""setView"", _handle, value.Latitude, value.Longitude, Point(Second)", component, StringComparison.Ordinal);
+        Assert.Contains("export function setView(handle, latitude, longitude, second = null)", module, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_second_point_is_optional_and_a_map_without_one_keeps_its_single_default_marker()
+    {
+        // The second point defaults to null on both sides, so every existing single-point caller is unchanged.
+        var component = SharedMarkup.ReadShared("DtMap.razor");
+        var module = SharedMarkup.ReadShared("DtMap.razor.js");
+
+        Assert.Contains("public MapLocation? Second { get; set; }", component, StringComparison.Ordinal);
+        Assert.Contains("location is { } point ? new { latitude = point.Latitude, longitude = point.Longitude } : null", component, StringComparison.Ordinal);
+
+        Assert.Contains(": L.marker([latitude, longitude]).addTo(map);", module, StringComparison.Ordinal);
+        Assert.Contains("fitBounds(", module, StringComparison.Ordinal);
     }
 
     [Theory]

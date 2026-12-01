@@ -21,6 +21,9 @@
         .Split('#')[0]
         .Trim('/')
         .ToLowerInvariant();
+
+    // A delivery's details page sits under the board, so it marks Deliveries too; my-deliveries never matches.
+    var onDeliveries = here == "deliveries" || here.StartsWith("deliveries/", StringComparison.Ordinal);
 }
 
 <nav class="dt-nav" aria-label="@Localizer["NavigationMenu"]">
@@ -61,7 +64,7 @@
 
         @if (destinations.Contains(NavDestination.Deliveries))
         {
-            <a class="dt-nav__link" href="deliveries" aria-current="@(here == "deliveries" ? "page" : null)">
+            <a class="dt-nav__link" href="deliveries" aria-current="@(onDeliveries ? "page" : null)">
                 <Icon Name="IconName.Deliveries" />@Localizer["NavDeliveries"]
             </a>
         }

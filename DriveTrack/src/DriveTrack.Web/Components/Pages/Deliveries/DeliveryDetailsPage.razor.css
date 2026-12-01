@@ -1,0 +1,224 @@
+/* Everything below is markup this page writes itself, card contents included (a DtCard's ChildContent
+   carries the page's scope). The card chrome, the map, the timeline entries and the proof are other
+   components' markup and style themselves. The breakpoint is written out: media queries cannot read
+   Sass variables or custom properties. */
+
+.dt-delivery-details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-4);
+}
+
+.dt-delivery-back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dt-space-1);
+    width: fit-content;
+    color: var(--dt-brand);
+    font-size: var(--dt-label-font-size);
+    line-height: var(--dt-label-line-height);
+    font-weight: var(--dt-label-font-weight);
+    text-decoration: none;
+}
+
+/* Pointer devices only: on a touch screen `:hover` sticks to whatever was last tapped. */
+@media (hover: hover) {
+    .dt-delivery-back:hover {
+        text-decoration: underline;
+    }
+}
+
+.dt-delivery-details__loading {
+    margin: 0;
+    color: var(--dt-ink-muted);
+}
+
+.dt-delivery-details__title {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dt-space-3);
+    min-width: 0;
+}
+
+.dt-delivery-details__title h1 {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--dt-space-2);
+}
+
+.dt-delivery-details__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dt-space-2);
+}
+
+/* Route, package and history on the wide side; schedule, people and proof beside them. */
+.dt-delivery-details__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: var(--dt-space-5);
+    align-items: start;
+}
+
+.dt-delivery-details__column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-5);
+    min-width: 0;
+}
+
+.dt-delivery-details__empty {
+    margin: 0;
+    color: var(--dt-ink-muted);
+}
+
+/* The two ends of the route under the map, lettered as the map's pins are. */
+.dt-stops {
+    list-style: none;
+    margin: var(--dt-space-4) 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-3);
+}
+
+.dt-stop {
+    display: grid;
+    grid-template-columns: var(--dt-space-5) minmax(0, 1fr);
+    gap: var(--dt-space-3);
+    align-items: start;
+}
+
+.dt-stop__mk {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--dt-space-5);
+    height: var(--dt-space-5);
+    border-radius: var(--dt-radius-pill);
+    background-color: var(--dt-ink);
+    color: var(--dt-ink-inverse);
+    font-size: var(--dt-small-font-size);
+    line-height: var(--dt-small-line-height);
+    font-weight: var(--dt-label-font-weight);
+}
+
+.dt-stop__mk--b {
+    background-color: var(--dt-brand);
+}
+
+.dt-stop__label {
+    display: block;
+    color: var(--dt-ink-muted);
+    font-size: var(--dt-small-font-size);
+    line-height: var(--dt-small-line-height);
+    font-weight: var(--dt-label-font-weight);
+}
+
+/* A full Nominatim address wraps here rather than being cut, as it is on the board. */
+.dt-stop__address {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.dt-facts {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: var(--dt-space-3) var(--dt-space-4);
+    margin: 0;
+}
+
+.dt-facts--narrow {
+    grid-template-columns: 7rem minmax(0, 1fr);
+}
+
+.dt-facts dt {
+    color: var(--dt-ink-muted);
+    font-size: var(--dt-label-font-size);
+    line-height: var(--dt-label-line-height);
+    font-weight: var(--dt-label-font-weight);
+}
+
+/* `anywhere`, not `break-word`: a long unbroken note must also shrink the track's intrinsic width. */
+.dt-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dt-people {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dt-space-4);
+}
+
+.dt-person {
+    display: flex;
+    align-items: center;
+    gap: var(--dt-space-3);
+    min-width: 0;
+}
+
+.dt-avatar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--dt-control-height);
+    height: var(--dt-control-height);
+    border-radius: var(--dt-radius-pill);
+    background-color: var(--dt-surface-sunken);
+    color: var(--dt-ink);
+    font-size: var(--dt-label-font-size);
+    line-height: var(--dt-label-line-height);
+    font-weight: var(--dt-label-font-weight);
+}
+
+.dt-person__role {
+    display: block;
+    color: var(--dt-ink-muted);
+    font-size: var(--dt-small-font-size);
+    line-height: var(--dt-small-line-height);
+}
+
+.dt-person__name {
+    display: block;
+    font-weight: var(--dt-label-font-weight);
+    overflow-wrap: anywhere;
+}
+
+.dt-delivery-history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* `anywhere`, not `break-word`: as a flex item its min-width is the longest unbreakable run, and only `anywhere` shrinks it. */
+.dt-delivery-history__actor {
+    color: var(--dt-ink);
+    font-weight: var(--dt-label-font-weight);
+    overflow-wrap: anywhere;
+}
+
+/* One column on a phone, in reading order: route, package, history, then schedule, people, proof. */
+@media (max-width: 640.98px) {
+    .dt-delivery-details__grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .dt-delivery-details__actions .btn {
+        min-height: var(--dt-touch-target);
+    }
+
+    .dt-facts,
+    .dt-facts--narrow {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--dt-space-1);
+    }
+
+    .dt-facts dd + dt {
+        margin-top: var(--dt-space-2);
+    }
+}

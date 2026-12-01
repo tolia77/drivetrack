@@ -23,7 +23,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -150,6 +150,21 @@ public partial class DeliveryScreenTests
 
     internal static Task<string> RenderBoardAsync() => RenderDeliveriesAsync(UserRole.Dispatcher);
 
+    // The details page of the stub's first row: pending, so no proof service is needed.
+    private static Task<string> RenderDetailsAsync(UserRole role) =>
+        ComponentRenderer.RenderAsync<DeliveryDetailsPage>(
+            new Dictionary<string, object?> { ["Id"] = 1 },
+            services =>
+            {
+                services.AddSingleton<ICurrentUser>(new StubCaller(role));
+                services.AddSingleton<IDeliveryService>(new StubDeliveryService());
+                services.AddSingleton<IDriverService>(new StubDriverService());
+                services.AddSingleton<IVehicleService>(new StubVehicleService());
+                services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
+                services.AddSingleton<Application.Deliveries.Proof.IProofOfDeliveryService>(
+                    new DeliveryDetailsScreenTests.StubProofService(DeliveryDetailsScreenTests.ProofAnswer.Missing));
+            });
+
     internal static Task<string> RenderOwnDeliveriesAsync() =>
         RenderMyDeliveriesAsync(StubDeliveryService.Assigned);
 
@@ -242,7 +257,7 @@ public partial class DeliveryScreenTests
             Noon,
             false);
 
-    private sealed class StubCaller(UserRole role) : ICurrentUser
+    internal sealed class StubCaller(UserRole role) : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
@@ -313,6 +328,11 @@ public partial class DeliveryScreenTests
 
         public List<ListDeliveriesQuery> AskedMine { get; } = [];
 
+        // Refuses a create, as the service does a form it will not accept.
+        public bool RefuseWrites { get; init; }
+
+        public int Created { get; private set; }
+
         public Task<Paged<DeliverySummary>> ListAsync(
             ListDeliveriesQuery query,
             CancellationToken cancellationToken)
@@ -347,8 +367,18 @@ public partial class DeliveryScreenTests
 
         public Task<DeliverySummary> CreateAsync(
             CreateDeliveryCommand command,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(Board[0]);
+            CancellationToken cancellationToken)
+        {
+            if (RefuseWrites)
+            {
+                return Task.FromException<DeliverySummary>(
+                    new ForbiddenException(ErrorCode.AUTH_FORBIDDEN, "refused"));
+            }
+
+            Created++;
+
+            return Task.FromResult(Board[0]);
+        }
 
         public Task<AssignedDeliverySummary> RequestAsync(
             RequestDeliveryCommand command,
@@ -396,7 +426,7 @@ public partial class DeliveryScreenTests
     }
 
     /// <summary>One rated and one unrated driver, so both branches of the picker's rating render.</summary>
-    private sealed class StubDriverService : IDriverService
+    internal sealed class StubDriverService : IDriverService
     {
         internal static readonly DriverSummary Rated = new(
             new DriverId(1),
@@ -455,7 +485,7 @@ public partial class DeliveryScreenTests
         public Task DeleteAsync(DriverId id, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class StubVehicleService : IVehicleService
+    internal sealed class StubVehicleService : IVehicleService
     {
         private static readonly VehicleSummary Held =
             new(5, "Рено Мастер", "АА1234ВВ", 1200m, 42_000, new DateOnly(2026, 12, 1));
@@ -488,7 +518,7 @@ public partial class DeliveryScreenTests
         public Task DeleteAsync(int id, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class StubClientRoster : IClientAdministrationService
+    internal sealed class StubClientRoster : IClientAdministrationService
     {
         private static readonly ClientAccount Client = new(
             new UserId(11),
@@ -523,6 +553,8 @@ public partial class DeliveryScreenTests
         public static ProbeBoard? Last { get; private set; }
 
         public Task SortAsync(DeliverySort column) => SortByAsync(column);
+
+        public Task SaveFormAsync() => FormDialog!.SaveAsync();
 
         protected override void OnInitialized()
         {

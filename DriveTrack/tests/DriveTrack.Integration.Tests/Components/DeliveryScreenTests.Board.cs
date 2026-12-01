@@ -22,7 +22,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -40,8 +40,6 @@ public partial class DeliveryScreenTests
                      "delivery-filter-client",
                      "delivery-filter-pickup",
                      "delivery-filter-dropoff",
-                     "delivery-filter-details",
-                     "delivery-filter-notes",
                      "delivery-filter-status",
                      "delivery-filter-created-from",
                      "delivery-filter-created-to",
@@ -50,6 +48,15 @@ public partial class DeliveryScreenTests
         {
             Assert.Contains($@"id=""{id}""", html, StringComparison.Ordinal);
         }
+
+        // Dropped with their columns: the board filters only by what it shows.
+        Assert.DoesNotContain("delivery-filter-details", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("delivery-filter-notes", html, StringComparison.Ordinal);
+
+        var filters = html[FilterPanel.Match(html).Index..html.IndexOf("</form>", StringComparison.Ordinal)];
+
+        Assert.DoesNotContain("Опис вантажу", filters, StringComparison.Ordinal);
+        Assert.DoesNotContain("Примітки", filters, StringComparison.Ordinal);
 
         Assert.Contains("Скинути фільтри", html, StringComparison.Ordinal);
     }
@@ -118,13 +125,14 @@ public partial class DeliveryScreenTests
         var sortable = HeaderCell.Matches(html)
             .Count(cell => cell.Groups["body"].Value.Contains("<button", StringComparison.Ordinal));
 
-        Assert.Equal(9, sortable);
+        // Window, driver, customer and status; the route and the link column are not sort controls.
+        Assert.Equal(4, sortable);
 
         Assert.Equal(1, SharedMarkup.Occurrences(html, @"aria-sort=""ascending"""));
-        Assert.Equal(8, SharedMarkup.Occurrences(html, @"aria-sort=""none"""));
+        Assert.Equal(3, SharedMarkup.Occurrences(html, @"aria-sort=""none"""));
 
         // Asserted on the drawn path, not the enum member, so a member wired to the wrong path fails.
-        Assert.Equal(8, SharedMarkup.Occurrences(html, SortGlyph));
+        Assert.Equal(3, SharedMarkup.Occurrences(html, SortGlyph));
         Assert.Equal(1, SharedMarkup.Occurrences(html, AscendingGlyph));
         Assert.Equal(0, SharedMarkup.Occurrences(html, DescendingGlyph));
 
@@ -218,21 +226,15 @@ public partial class DeliveryScreenTests
         // Read from source: the rendered markup carries no trace of which column a click sorts by.
         var page = SharedMarkup.ReadComponent("Pages", "Deliveries", "DeliveriesPage.razor");
 
+        // The slim table sorts only the columns it shows; DeliverySort itself keeps every member for the API.
         var expected = new Dictionary<DeliverySort, string>
         {
             // The window reuses the existing DeliveryWindow key rather than its member name.
             [DeliverySort.Window] = "DeliveryWindow",
             [DeliverySort.Driver] = "Driver",
             [DeliverySort.Client] = "Client",
-            [DeliverySort.Pickup] = "Pickup",
-            [DeliverySort.Dropoff] = "Dropoff",
-            [DeliverySort.PackageDetails] = "PackageDetails",
-            [DeliverySort.DeliveryNotes] = "DeliveryNotes",
             [DeliverySort.Status] = "Status",
-            [DeliverySort.CreatedAt] = "CreatedAt",
         };
-
-        Assert.Equal(Enum.GetValues<DeliverySort>().Length, expected.Count);
 
         var wired = new Dictionary<DeliverySort, string>();
 
@@ -280,6 +282,8 @@ public partial class DeliveryScreenTests
     [Fact]
     public async Task An_address_carrying_every_filter_asks_for_all_of_them_and_a_sort_keeps_them()
     {
+        // details= and notes= are an old bookmark's: the board no longer filters by them, so the query it asks
+        // for carries neither. PagedScreen keeps parameters it does not own in the address, so they ride along unused.
         const string address =
             "deliveries?page=2&size=25&sort=Status&desc=true"
             + "&driver=%D0%BA%D0%BE%D0%B2&client=%D0%BF%D0%B5%D1%82&pickup=%D1%85%D1%80%D0%B5%D1%89"
@@ -301,7 +305,7 @@ public partial class DeliveryScreenTests
                 services.AddSingleton<IVehicleService>(new StubVehicleService());
                 services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
             },
-            _ => ProbeBoard.Last!.SortAsync(DeliverySort.CreatedAt));
+            _ => ProbeBoard.Last!.SortAsync(DeliverySort.Driver));
 
         Assert.Equal(
             new ListDeliveriesQuery(
@@ -313,8 +317,8 @@ public partial class DeliveryScreenTests
                 "пет",
                 "хрещ",
                 "ринок",
-                "палет",
-                "дзвонити",
+                null,
+                null,
                 DeliveryStatus.InTransit,
                 new DateOnly(2026, 9, 1),
                 new DateOnly(2026, 9, 30),
@@ -322,7 +326,7 @@ public partial class DeliveryScreenTests
             service.AskedBoard[0]);
 
         Assert.Equal(
-            service.AskedBoard[0] with { Offset = 0, Sort = nameof(DeliverySort.CreatedAt), Descending = false },
+            service.AskedBoard[0] with { Offset = 0, Sort = nameof(DeliverySort.Driver), Descending = false },
             service.AskedBoard[^1]);
 
         // The stub board holds two rows, so page two falls back to page one first; the sort's
@@ -331,8 +335,8 @@ public partial class DeliveryScreenTests
 
         foreach (var part in new[]
                  {
-                     "size=25", "sort=CreatedAt", "driver=ков", "client=пет", "pickup=хрещ", "dropoff=ринок",
-                     "details=палет", "notes=дзвонити", "status=InTransit", "from=2026-09-01", "to=2026-09-30",
+                     "size=25", "sort=Driver", "driver=ков", "client=пет", "pickup=хрещ", "dropoff=ринок",
+                     "status=InTransit", "from=2026-09-01", "to=2026-09-30",
                      "overdue=true",
                  })
         {
@@ -341,5 +345,132 @@ public partial class DeliveryScreenTests
 
         Assert.DoesNotContain("page=", written, StringComparison.Ordinal);
         Assert.DoesNotContain("desc=", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_address_sorting_by_a_column_the_table_no_longer_shows_falls_back_to_the_window()
+    {
+        var service = new StubDeliveryService();
+        var navigation = new ComponentRenderer.RecordingNavigationManager("deliveries?sort=CreatedAt");
+
+        await ComponentRenderer.RenderThenAsync<ProbeBoard>(
+            services =>
+            {
+                services.AddSupplyValueFromQueryProvider();
+                services.AddSingleton<NavigationManager>(navigation);
+                services.AddSingleton<ICurrentUser>(new StubCaller(UserRole.Dispatcher));
+                services.AddSingleton<IDeliveryService>(service);
+                services.AddSingleton<IDriverService>(new StubDriverService());
+                services.AddSingleton<IVehicleService>(new StubVehicleService());
+                services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
+            },
+            _ => Task.CompletedTask);
+
+        Assert.Equal(nameof(DeliverySort.Window), Assert.Single(service.AskedBoard).Sort);
+    }
+
+    [Fact]
+    public async Task The_slim_board_shows_no_package_notes_or_created_column_and_no_row_action_but_the_link()
+    {
+        var html = await RenderDeliveriesAsync(UserRole.Admin);
+
+        var headings = HeaderCell.Matches(html)
+            .Select(match => Words(match.Groups["body"].Value))
+            .ToArray();
+
+        Assert.Equal(["Часове вікно", "Водій", "Замовник", "Маршрут", "Стан", "Дії"], headings);
+
+        // The rows' own values: the stub's package and note, and the created moment, are nowhere on the board.
+        Assert.DoesNotContain("Одна палета", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Дві коробки", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Подзвонити", html, StringComparison.Ordinal);
+
+        foreach (var hook in new[]
+                 {
+                     "dt-delivery-timeline", "dt-proof-open", "dt-delivery-edit", "dt-delivery-delete",
+                     "dt-confirm-accept",
+                 })
+        {
+            Assert.DoesNotContain(hook, html, StringComparison.Ordinal);
+        }
+
+        // Each row leads to its own details page.
+        Assert.Contains(@"href=""deliveries/1""", html, StringComparison.Ordinal);
+        Assert.Contains(@"href=""deliveries/2""", html, StringComparison.Ordinal);
+        Assert.Equal(2, SharedMarkup.Occurrences(html, "dt-delivery-open"));
+
+        // One visible word for every row, told apart by the delivery's name hidden inside the link.
+        var links = Regex.Matches(
+                html,
+                @"<a\b[^>]*class=""dt-delivery-open""[^>]*>(?<body>.*?)</a>",
+                RegexOptions.Singleline,
+                TimeSpan.FromSeconds(5))
+            .Select(match => match.Groups["body"].Value)
+            .ToArray();
+
+        Assert.Equal(2, links.Length);
+        Assert.Equal(["Відкрити Доставка №1", "Відкрити Доставка №2"], links.Select(Words).ToArray());
+        Assert.All(links, link => Assert.Contains(@"<span class=""dt-visually-hidden""", link, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_long_address_is_one_cut_line_on_the_board_with_the_whole_of_it_in_the_title()
+    {
+        const string address =
+            "Ощадбанк, 28/2, вулиця Михайла Грушевського, Урядовий квартал, Липки, Печерський район, Київ, 01008, Україна";
+
+        var row = Row() with
+        {
+            Dropoff = new LocationView(new MapLocation(50.4470, 30.5370), address),
+        };
+
+        var html = await RenderDeliveriesAsync(UserRole.Dispatcher, board: [row]);
+
+        var end = Regex.Match(
+            html,
+            @"<span\b[^>]*class=""[^""]*\bdt-delivery-dropoff\b[^""]*""[^>]*>",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(5));
+
+        Assert.True(end.Success, "The route cell renders no drop-off line.");
+        Assert.Contains($@"title=""{address}""", end.Value, StringComparison.Ordinal);
+        Assert.Contains("dt-route__addr", html, StringComparison.Ordinal);
+
+        // The cut is the stylesheet's: one line, an ellipsis, never wrapping.
+        var css = SharedMarkup.ReadComponent("Pages", "Deliveries", "DeliveriesPage.razor.css");
+        var rule = css[css.IndexOf(".dt-deliveries .dt-route__addr", StringComparison.Ordinal)..];
+        rule = rule[..rule.IndexOf('}', StringComparison.Ordinal)];
+
+        Assert.Contains("text-overflow: ellipsis;", rule, StringComparison.Ordinal);
+        Assert.Contains("white-space: nowrap;", rule, StringComparison.Ordinal);
+        Assert.Contains("overflow: hidden;", rule, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_created_delivery_makes_the_board_read_again_and_a_refused_one_does_not()
+    {
+        var saved = new StubDeliveryService();
+        var refused = new StubDeliveryService { RefuseWrites = true };
+
+        foreach (var service in new[] { saved, refused })
+        {
+            await ComponentRenderer.RenderThenAsync<ProbeBoard>(
+                services =>
+                {
+                    services.AddSupplyValueFromQueryProvider();
+                    services.AddSingleton<ICurrentUser>(new StubCaller(UserRole.Dispatcher));
+                    services.AddSingleton<IDeliveryService>(service);
+                    services.AddSingleton<IDriverService>(new StubDriverService());
+                    services.AddSingleton<IVehicleService>(new StubVehicleService());
+                    services.AddSingleton<IClientAdministrationService>(new StubClientRoster());
+                },
+                _ => ProbeBoard.Last!.SaveFormAsync());
+        }
+
+        Assert.Equal(1, saved.Created);
+        Assert.Equal(2, saved.AskedBoard.Count);
+
+        Assert.Equal(0, refused.Created);
+        Assert.Single(refused.AskedBoard);
     }
 }

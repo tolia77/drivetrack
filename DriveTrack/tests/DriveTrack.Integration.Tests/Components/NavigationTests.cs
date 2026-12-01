@@ -333,6 +333,8 @@ public class NavigationTests
     // Routing is case-insensitive and a trailing slash routes, so both must mark the board.
     [InlineData(UserRole.Admin, "Deliveries", "deliveries")]
     [InlineData(UserRole.Admin, "deliveries/", "deliveries")]
+    // A delivery's details page sits under the board and marks it.
+    [InlineData(UserRole.Dispatcher, "deliveries/42", "deliveries")]
     [InlineData(UserRole.Dispatcher, "dashboard", "dashboard")]
     [InlineData(UserRole.Driver, "my-deliveries", "my-deliveries")]
     [InlineData(UserRole.Client, "reviews", "reviews")]

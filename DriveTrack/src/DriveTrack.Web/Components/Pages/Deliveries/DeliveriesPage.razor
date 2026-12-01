@@ -4,9 +4,6 @@
 @attribute [Authorize(Roles = "Dispatcher,Admin")]
 @* Not named Deliveries: a member with the component's own name does not compile. *@
 @inject IDeliveryService Dispatch
-@inject IDriverService DriverRoster
-@inject IVehicleService VehicleFleet
-@inject IClientAdministrationService ClientRoster
 @inject ICurrentUser Caller
 @inject TimeProvider Clock
 @inject IStringLocalizer<UiText> Localizer
@@ -23,8 +20,6 @@
         <Icon Name="IconName.Create" />@Localizer["CreateDelivery"]
     </button>
 </div>
-
-<DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
 
 @* A form for its role and accessible name; nothing is posted, so submission is prevented. *@
 <form class="dt-card dt-filters mb-4" aria-label="@Localizer["Filters"]"
@@ -52,18 +47,6 @@
             <label class="form-label" for="delivery-filter-dropoff">@Localizer["Dropoff"]</label>
             <input id="delivery-filter-dropoff" type="search" class="form-control"
                    @bind="_filter.Dropoff" @bind:event="oninput"
-                   @bind:after="FilterTypedAsync" />
-        </div>
-        <div>
-            <label class="form-label" for="delivery-filter-details">@Localizer["PackageDetails"]</label>
-            <input id="delivery-filter-details" type="search" class="form-control"
-                   @bind="_filter.PackageDetails" @bind:event="oninput"
-                   @bind:after="FilterTypedAsync" />
-        </div>
-        <div>
-            <label class="form-label" for="delivery-filter-notes">@Localizer["DeliveryNotes"]</label>
-            <input id="delivery-filter-notes" type="search" class="form-control"
-                   @bind="_filter.DeliveryNotes" @bind:event="oninput"
                    @bind:after="FilterTypedAsync" />
         </div>
     </div>
@@ -141,34 +124,11 @@
                     @Localizer["Client"]<Icon Name="@SortGlyph(DeliverySort.Client)" />
                 </button>
             </th>
-            <th scope="col" aria-sort="@SortState(DeliverySort.Pickup)">
-                <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.Pickup)">
-                    @Localizer["Pickup"]<Icon Name="@SortGlyph(DeliverySort.Pickup)" />
-                </button>
-            </th>
-            <th scope="col" aria-sort="@SortState(DeliverySort.Dropoff)">
-                <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.Dropoff)">
-                    @Localizer["Dropoff"]<Icon Name="@SortGlyph(DeliverySort.Dropoff)" />
-                </button>
-            </th>
-            <th scope="col" aria-sort="@SortState(DeliverySort.PackageDetails)">
-                <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.PackageDetails)">
-                    @Localizer["PackageDetails"]<Icon Name="@SortGlyph(DeliverySort.PackageDetails)" />
-                </button>
-            </th>
-            <th scope="col" aria-sort="@SortState(DeliverySort.DeliveryNotes)">
-                <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.DeliveryNotes)">
-                    @Localizer["DeliveryNotes"]<Icon Name="@SortGlyph(DeliverySort.DeliveryNotes)" />
-                </button>
-            </th>
+            @* Not sortable: one column holds two addresses, and no single order reads right for both. *@
+            <th scope="col">@Localizer["Route"]</th>
             <th scope="col" aria-sort="@SortState(DeliverySort.Status)">
                 <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.Status)">
                     @Localizer["Status"]<Icon Name="@SortGlyph(DeliverySort.Status)" />
-                </button>
-            </th>
-            <th scope="col" aria-sort="@SortState(DeliverySort.CreatedAt)">
-                <button type="button" class="btn btn-link btn-sm" @onclick="SortHandler(DeliverySort.CreatedAt)">
-                    @Localizer["CreatedAt"]<Icon Name="@SortGlyph(DeliverySort.CreatedAt)" />
                 </button>
             </th>
             <th scope="col" class="dt-table-actions">
@@ -216,220 +176,40 @@
                     <span>@delivery.Client.Name</span>
                 }
             </td>
-            @* Two map cells rather than one row-level Map action: DtMap shows a single point. *@
-            <td class="dt-delivery-place">
-                <span class="dt-visually-hidden dt-delivery-label">@Localizer["Pickup"]</span>
-                <button type="button" class="btn btn-link btn-sm dt-delivery-pickup"
-                        @onclick="ShowLocationHandler(delivery.Pickup)">
-                    <Icon Name="IconName.Location" />@LocationText.Describe(delivery.Pickup)
-                </button>
-            </td>
-            <td class="dt-delivery-place">
-                <span class="dt-visually-hidden dt-delivery-label">@Localizer["Dropoff"]</span>
-                <button type="button" class="btn btn-link btn-sm dt-delivery-dropoff"
-                        @onclick="ShowLocationHandler(delivery.Dropoff)">
-                    <Icon Name="IconName.Location" />@LocationText.Describe(delivery.Dropoff)
-                </button>
-            </td>
-            <td>
-                <span class="dt-visually-hidden dt-delivery-label">@Localizer["PackageDetails"]</span>
-                @delivery.PackageDetails
-            </td>
-            <td class="dt-muted">
-                @if (!string.IsNullOrWhiteSpace(delivery.DeliveryNotes))
-                {
-                    <span class="dt-visually-hidden dt-delivery-label">@Localizer["DeliveryNotes"]</span>
-                    @delivery.DeliveryNotes
-                }
+            @* One line per end, cut with an ellipsis; the full address rides in title and on the details page. *@
+            <td class="dt-delivery-route">
+                <span class="dt-visually-hidden dt-delivery-label">@Localizer["Route"]</span>
+                <div class="dt-route">
+                    <span class="dt-route__pt dt-delivery-pickup" title="@LocationText.Describe(delivery.Pickup)">
+                        <span class="dt-route__mk" aria-hidden="true">A</span>
+                        <span class="dt-visually-hidden">@Localizer["Pickup"]</span>
+                        <span class="dt-route__addr">@LocationText.Describe(delivery.Pickup)</span>
+                    </span>
+                    <span class="dt-route__pt dt-delivery-dropoff" title="@LocationText.Describe(delivery.Dropoff)">
+                        <span class="dt-route__mk dt-route__mk--b" aria-hidden="true">B</span>
+                        <span class="dt-visually-hidden">@Localizer["Dropoff"]</span>
+                        <span class="dt-route__addr">@LocationText.Describe(delivery.Dropoff)</span>
+                    </span>
+                </div>
             </td>
             <td>
                 <span class="dt-visually-hidden dt-delivery-label">@Localizer["Status"]</span>
                 <DeliveryStatusLabel Status="delivery.Status" />
             </td>
-            <td class="dt-muted">
-                <span class="dt-visually-hidden dt-delivery-label">@Localizer["CreatedAt"]</span>
-                @Created(delivery)
-            </td>
+            @* Edit, timeline, proof and delete live on the details page; the row only leads there. *@
             <td class="dt-table-actions">
-                <span class="dt-visually-hidden dt-delivery-label">@Localizer["Actions"]</span>
-                <button type="button" class="btn btn-outline-secondary btn-sm dt-delivery-timeline"
-                        @onclick="TimelineHandler(delivery)">
-                    <Icon Name="IconName.Timeline" />@Localizer["Timeline"]
-                </button>
-                <button type="button" class="btn btn-outline-secondary btn-sm dt-proof-open"
-                        @onclick="ProofHandler(delivery)">
-                    <Icon Name="IconName.Proof" />@Localizer["ProofOpen"]
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm dt-delivery-edit"
-                        @onclick="EditHandler(delivery)">
-                    <Icon Name="IconName.Edit" />@Localizer["Edit"]
-                </button>
-                @* Delete is admin-only; this hides, IAccessGuard decides. *@
-                @if (_isAdmin)
-                {
-                    <button type="button" class="btn btn-danger btn-sm dt-delivery-delete"
-                            @onclick="DeleteHandler(delivery)">
-                        <Icon Name="IconName.Delete" />@Localizer["Delete"]
-                    </button>
-                }
+                @* The delivery's name rides hidden in the link, so each row's link is told apart by a screen reader. *@
+                <a class="dt-delivery-open" href="@DetailsAddress(delivery)">
+                    @Localizer["DeliveryOpen"]<span class="dt-visually-hidden"> @OpenedName(delivery)</span><Icon Name="IconName.Forward" />
+                </a>
             </td>
         </RowTemplate>
     </DtDataTable>
 </div>
 
-@* One title for create and edit: a runtime-composed key is invisible to the catalogue check. *@
-<DtDialog @ref="_formDialog" Title="@Localizer["DeliveryForm"]" OnClosed="ClearFailures" Wide="true">
-    <ChildContent>
-        @* Repeated inside the dialog: showModal() makes the page-level banner unreachable. *@
-        <DtFailureBanner Failures="_failures" InlineFields="@InlineFields" />
-
-        @* The address searches sit outside <EditForm> on purpose: inside it, Enter would submit the dialog,
-           and `@@onkeydown:preventDefault` cannot be made conditional on the key. *@
-        <div class="row g-4 mb-4">
-            <div class="col-lg-6">
-                <DtLocationPicker Prefix="pickup"
-                                  Label="@Localizer["Pickup"]"
-                                  Field="Pickup"
-                                  Search="_form.PickupSearch"
-                                  Value="_form.Pickup"
-                                  ValueChanged="PickPickup"
-                                  Failures="_failures" />
-            </div>
-            <div class="col-lg-6">
-                <DtLocationPicker Prefix="dropoff"
-                                  Label="@Localizer["Dropoff"]"
-                                  Field="Dropoff"
-                                  Search="_form.DropoffSearch"
-                                  Value="_form.Dropoff"
-                                  ValueChanged="PickDropoff"
-                                  Failures="_failures" />
-            </div>
-        </div>
-
-        <EditForm id="delivery-form" Model="_form" OnValidSubmit="SaveAsync">
-            @* A cleared number or date field leaves a parse failure that silently blocks OnValidSubmit; this shows it.
-               ValidationSummary rather than ValidationMessage: a For lambda in an attribute breaks the localization scan. *@
-            <ValidationSummary />
-
-            @* The empty choice is how an edit unassigns (sent as a present null). *@
-            <div class="dt-cols mb-4">
-                <div>
-                    <label class="form-label" for="delivery-driver">@Localizer["Driver"]</label>
-                    <DtSelect Id="delivery-driver" @bind-Value="_form.DriverId">
-                        <option value="">@Localizer["NoDriver"]</option>
-                        @* Built in C#: an <option> may only hold text. *@
-                        @foreach (var driver in _drivers)
-                        {
-                            <option value="@driver.Id.Value">@DriverOption(driver)</option>
-                        }
-                    </DtSelect>
-                </div>
-                <div>
-                    <label class="form-label" for="delivery-client">@Localizer["Client"]</label>
-                    <DtSelect Id="delivery-client" @bind-Value="_form.ClientId">
-                        <option value="">@Localizer["NoClient"]</option>
-                        @foreach (var client in _clients)
-                        {
-                            <option value="@client.ClientId.Value">@client.FirstName @client.LastName</option>
-                        }
-                    </DtSelect>
-                </div>
-            </div>
-
-            <div class="dt-cols mb-4">
-                <div>
-                    <label class="form-label" for="delivery-details">@Localizer["PackageDetails"]</label>
-                    <InputText id="delivery-details" class="form-control" @bind-Value="_form.PackageDetails" />
-                    <DtFieldError Field="PackageDetails" Failures="_failures" />
-                </div>
-                <div>
-                    <label class="form-label" for="delivery-weight">@Localizer["PackageWeightKg"]</label>
-                    @* No {0}: the framework fills it with the CLR property name. *@
-                    <InputNumber id="delivery-weight" class="form-control"
-                                 ParsingErrorMessage="@Localizer["NumberParseError"]"
-                                 @bind-Value="_form.PackageWeightKg" />
-                    <DtFieldError Field="PackageWeightKg" Failures="_failures" />
-                    <div class="form-text">@Localizer["VehicleCapacityHint"] @CapacityText</div>
-                </div>
-            </div>
-
-            <div class="dt-cols mb-4">
-                <div>
-                    <label class="form-label" for="delivery-window-earliest">@Localizer["WindowEarliestAt"]</label>
-                    <InputDate id="delivery-window-earliest" class="form-control"
-                               Type="InputDateType.DateTimeLocal"
-                               ParsingErrorMessage="@Localizer["DateParseError"]"
-                               @bind-Value="_form.WindowEarliestAt" />
-                </div>
-                <div>
-                    <label class="form-label" for="delivery-window-latest">@Localizer["WindowLatestAt"]</label>
-                    <InputDate id="delivery-window-latest" class="form-control"
-                               Type="InputDateType.DateTimeLocal"
-                               ParsingErrorMessage="@Localizer["DateParseError"]"
-                               @bind-Value="_form.WindowLatestAt" />
-                    <DtFieldError Field="WindowLatestAt" Failures="_failures" />
-                </div>
-            </div>
-
-            <div class="mb-4">
-                <label class="form-label" for="delivery-notes">@Localizer["DeliveryNotes"]</label>
-                <InputTextArea id="delivery-notes" class="form-control" @bind-Value="_form.DeliveryNotes" />
-                <DtFieldError Field="DeliveryNotes" Failures="_failures" />
-            </div>
-        </EditForm>
-    </ChildContent>
-    <Actions>
-        @* Disabled while saving: nothing downstream dedupes a second create. *@
-        <button type="submit" form="delivery-form" class="dt-delivery-save @SaveVariant" disabled="@_saving">
-            <Icon Name="@SaveGlyph" />@Localizer["Save"]
-        </button>
-        <button type="button" class="btn btn-outline-secondary" @onclick="CloseFormAsync">
-            <Icon Name="IconName.Close" />@Localizer["Cancel"]
-        </button>
-    </Actions>
-</DtDialog>
-
-<DtDialog @ref="_mapDialog" Title="@Localizer["LocationTitle"]">
-    <ChildContent>
-        @if (_viewed is not null)
-        {
-            <DtMap Value="_viewed" Picker="false" />
-        }
-    </ChildContent>
-</DtDialog>
-
-@* Built only when a row is chosen and dropped on close, so each open is a fresh read. *@
-@if (_timeline is not null)
-{
-    <DeliveryTimeline DeliveryId="_timeline.Id"
-                      Status="_timeline.Status"
-                      AllowStatusChange="true"
-                      OnChanged="LoadAsync"
-                      OnClosed="CloseTimeline" />
-}
-
-<DtDialog @ref="_proofDialog" Title="@Localizer["ProofViewTitle"]" OnClosed="CloseProof">
-    <ChildContent>
-        @if (_proof is not null)
-        {
-            <ProofView DeliveryId="_proof.Id" />
-        }
-    </ChildContent>
-</DtDialog>
-
-@if (_isAdmin)
-{
-    <DtConfirmDialog @ref="_deleteDialog"
-                     Title="@Localizer["DeleteDeliveryTitle"]"
-                     Message="@Localizer["DeleteDeliveryMessage"]"
-                     OnConfirmed="ConfirmDeleteAsync" />
-}
+<DeliveryFormDialog @ref="_formDialog" OnSaved="LoadAsync" />
 
 @code {
-
-    // On OnClosed so Escape and backdrop dismissals clear too; an inline-claimed refusal would otherwise render nowhere.
-    private void ClearFailures() => _failures = [];
-    private const string InlineFields = "Pickup,Dropoff,PackageDetails,PackageWeightKg,DeliveryNotes,WindowLatestAt";
 
     private DeliveryFilter _filter = new();
 
@@ -437,8 +217,6 @@
     private const string ClientName = "client";
     private const string PickupName = "pickup";
     private const string DropoffName = "dropoff";
-    private const string DetailsName = "details";
-    private const string NotesName = "notes";
     private const string StatusName = "status";
     private const string FromName = "from";
     private const string ToName = "to";
@@ -456,12 +234,6 @@
     [SupplyParameterFromQuery(Name = DropoffName)]
     public string? DropoffParameter { get; set; }
 
-    [SupplyParameterFromQuery(Name = DetailsName)]
-    public string? DetailsParameter { get; set; }
-
-    [SupplyParameterFromQuery(Name = NotesName)]
-    public string? NotesParameter { get; set; }
-
     [SupplyParameterFromQuery(Name = StatusName)]
     public string? StatusParameter { get; set; }
 
@@ -474,61 +246,6 @@
     [SupplyParameterFromQuery(Name = OverdueName)]
     public string? OverdueParameter { get; set; }
 
-    private IReadOnlyList<DriverSummary> _drivers = [];
-    private IReadOnlyList<ClientAccount> _clients = [];
-    private IReadOnlyList<VehicleSummary> _vehicles = [];
-    // Not the address boxes': each keeps its own, so a successful search cannot clear a save refusal.
-    private IReadOnlyList<ScreenFailure> _failures = [];
-
-    // A property rather than a ternary in the attribute, for the localization scan.
-    private string SaveVariant => _form.Id is null
-        ? "btn btn-primary"
-        : "btn btn-secondary";
-
-    private IconName SaveGlyph => _form.Id is null ? IconName.Create : IconName.Confirm;
-
-    private DeliveryForm _form = new();
-    private DeliverySummary? _pendingDeletion;
-    private MapLocation? _viewed;
-
-    private DeliverySummary? _timeline;
-
-    private DeliverySummary? _proof;
-
-    private DtDialog? _formDialog;
-    private DtDialog? _mapDialog;
-    private DtDialog? _proofDialog;
-    private DtConfirmDialog? _deleteDialog;
-
-    private bool _isAdmin;
-
-    private bool _saving;
-
-    // Null with no driver or no vehicle, which the capacity check deliberately leaves unchecked.
-    private decimal? SelectedCapacityKg => CapacityOf(_drivers, _vehicles, _form.DriverId);
-
-    internal static decimal? CapacityOf(
-        IReadOnlyList<DriverSummary> drivers,
-        IReadOnlyList<VehicleSummary> vehicles,
-        int? driverId)
-    {
-        ArgumentNullException.ThrowIfNull(drivers);
-        ArgumentNullException.ThrowIfNull(vehicles);
-
-        var driver = drivers.FirstOrDefault(candidate => candidate.Id.Value == driverId);
-
-        if (driver?.VehicleId is not { } vehicleId)
-        {
-            return null;
-        }
-
-        return vehicles.FirstOrDefault(vehicle => vehicle.Id == vehicleId)?.CapacityKg;
-    }
-
-    private string CapacityText => SelectedCapacityKg is { } capacity
-        ? capacity.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)
-        : CellText.NoValue;
-
     protected override async Task OnInitializedAsync()
     {
         // The circuit outlives the request, so the cookie may be gone; raising the code routes it through the session-expiry boundary.
@@ -539,17 +256,19 @@
                 "The circuit has no authenticated caller: the session cookie is gone.");
         }
 
-        // After the authenticated check: ICurrentUser.Role throws for an anonymous caller.
-        _isAdmin = Caller.Role == UserRole.Admin;
-
-        await LoadPickersAsync();
-
         await base.OnInitializedAsync();
     }
 
     protected override DeliverySort DefaultSort => DeliverySort.Window;
 
-    protected override IReadOnlyCollection<DeliverySort> Sortable { get; } = Enum.GetValues<DeliverySort>();
+    // The columns the slim table shows; an address asking for another falls back to the default.
+    protected override IReadOnlyCollection<DeliverySort> Sortable { get; } =
+    [
+        DeliverySort.Window,
+        DeliverySort.Driver,
+        DeliverySort.Client,
+        DeliverySort.Status,
+    ];
 
     protected override ListDeliveriesQuery Compose(int offset, int limit, DeliverySort sort, bool descending) =>
         new(
@@ -561,8 +280,9 @@
             TableQuery.Text(ClientParameter),
             TableQuery.Text(PickupParameter),
             TableQuery.Text(DropoffParameter),
-            TableQuery.Text(DetailsParameter),
-            TableQuery.Text(NotesParameter),
+            // No package-details or notes filter: their columns are gone from the board (the API keeps both).
+            PackageDetails: null,
+            DeliveryNotes: null,
             TableQuery.Member<DeliveryStatus>(StatusParameter),
             TableQuery.Date(FromParameter),
             TableQuery.Date(ToParameter),
@@ -585,8 +305,6 @@
         address[ClientName] = view.Client;
         address[PickupName] = view.Pickup;
         address[DropoffName] = view.Dropoff;
-        address[DetailsName] = view.PackageDetails;
-        address[NotesName] = view.DeliveryNotes;
         address[StatusName] = view.Status?.ToString();
         address[FromName] = TableQuery.DateValue(view.CreatedFrom);
         address[ToName] = TableQuery.DateValue(view.CreatedTo);
@@ -600,8 +318,6 @@
             Client = view.Client,
             Pickup = view.Pickup,
             Dropoff = view.Dropoff,
-            PackageDetails = view.PackageDetails,
-            DeliveryNotes = view.DeliveryNotes,
             Status = view.Status,
             CreatedFrom = view.CreatedFrom,
             CreatedTo = view.CreatedTo,
@@ -618,8 +334,6 @@
             Client = TableQuery.Text(_filter.Client),
             Pickup = TableQuery.Text(_filter.Pickup),
             Dropoff = TableQuery.Text(_filter.Dropoff),
-            PackageDetails = TableQuery.Text(_filter.PackageDetails),
-            DeliveryNotes = TableQuery.Text(_filter.DeliveryNotes),
             Status = _filter.Status,
             CreatedFrom = _filter.CreatedFrom,
             CreatedTo = _filter.CreatedTo,
@@ -631,29 +345,24 @@
 
     private Task FilterChosenAsync() => MoveAsync(Filtered(), replace: false);
 
-    private Func<Task> EditHandler(DeliverySummary delivery) => () => OpenEditAsync(delivery);
-
-    private Func<Task> DeleteHandler(DeliverySummary delivery) => () => OpenDeleteAsync(delivery);
-
-    private Func<Task> ShowLocationHandler(LocationView location) => () => ShowLocationAsync(location);
-
-    private Func<Task> TimelineHandler(DeliverySummary delivery) => () => ShowTimelineAsync(delivery);
-
-    private Func<Task> ProofHandler(DeliverySummary delivery) => () => ShowProofAsync(delivery);
-
-    // Local is the server's zone: Blazor Server's ToLocalTime resolves against the host.
-    private string Created(DeliverySummary delivery) =>
-        CellText.Moment(delivery.CreatedAt.ToLocalTime(), Clock);
-
     private string Window(DeliverySummary delivery) =>
         CellText.Window(delivery.WindowEarliestAt, delivery.WindowLatestAt, Clock);
 
-    // Off-duty drivers are flagged, not removed: dispatch assigns ahead of shifts. An unreviewed driver shows no value, never 0.
-    // ShiftOpen/ShiftClosed describe the driver now; ShiftRunning/ShiftFinished describe a shift. Do not merge the pairs.
-    private string DriverOption(DriverSummary driver) =>
-        driver.FirstName + " " + driver.LastName + " — "
-            + (driver.Rating is { } average ? ReviewViews.Format(average) : Localizer["NoRating"])
-            + " — " + (driver.OnDuty ? Localizer["ShiftOpen"] : Localizer["ShiftClosed"]);
+    private string OpenedName(DeliverySummary delivery) => string.Format(
+        System.Globalization.CultureInfo.CurrentCulture,
+        Localizer["DeliveryDetailsTitle"].Value,
+        delivery.Id);
+
+    // The hosted form, so a test can drive its save; the board itself reaches it only through Create.
+    internal DeliveryFormDialog? FormDialog => _formDialog;
+
+    // Relative, like every href in the shell: the base element resolves it.
+    internal static string DetailsAddress(DeliverySummary delivery)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+
+        return "deliveries/" + delivery.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     // A blank box is not a filter; the server reads it the same way.
     private bool IsFiltered =>
@@ -661,8 +370,6 @@
         || Narrows(_filter.Client)
         || Narrows(_filter.Pickup)
         || Narrows(_filter.Dropoff)
-        || Narrows(_filter.PackageDetails)
-        || Narrows(_filter.DeliveryNotes)
         || _filter.Status is not null
         || _filter.CreatedFrom is not null
         || _filter.CreatedTo is not null
@@ -683,197 +390,15 @@
         return MoveAsync(Filtered(), replace: false);
     }
 
-    private void PickPickup(MapLocation picked) => _form.Pickup = picked;
-
-    private void PickDropoff(MapLocation picked) => _form.Dropoff = picked;
-
-    // Unpaged: a picker capped at one page would make later entries unselectable.
-    private async Task LoadPickersAsync()
-    {
-        _drivers = await DriverRoster.ListAllAsync(CircuitToken);
-        _clients = await ClientRoster.ListAllAsync(CircuitToken);
-        _vehicles = await VehicleFleet.ListAllAsync(CircuitToken);
-    }
-
     private async Task OpenCreateAsync()
     {
-        _failures = [];
-        _form = new DeliveryForm();
-
         if (_formDialog is not null)
         {
-            await _formDialog.ShowAsync();
+            await _formDialog.OpenCreateAsync();
         }
     }
 
-    private async Task OpenEditAsync(DeliverySummary delivery)
-    {
-        _failures = [];
-        _form = new DeliveryForm
-        {
-            Id = delivery.Id,
-            Pickup = delivery.Pickup.Point,
-            Dropoff = delivery.Dropoff.Point,
-            PackageDetails = delivery.PackageDetails,
-            PackageWeightKg = delivery.PackageWeightKg,
-            DeliveryNotes = delivery.DeliveryNotes,
-            WindowEarliestAt = delivery.WindowEarliestAt?.ToLocalTime(),
-            WindowLatestAt = delivery.WindowLatestAt?.ToLocalTime(),
-            DriverId = delivery.Driver?.Id,
-            ClientId = delivery.Client?.Id,
-        };
-
-        if (_formDialog is not null)
-        {
-            await _formDialog.ShowAsync();
-        }
-    }
-
-    private async Task CloseFormAsync()
-    {
-        if (_formDialog is not null)
-        {
-            await _formDialog.CloseAsync();
-        }
-    }
-
-    private async Task ShowLocationAsync(LocationView location)
-    {
-        _viewed = location.Point;
-
-        if (_mapDialog is not null)
-        {
-            await _mapDialog.ShowAsync();
-        }
-    }
-
-    private Task ShowTimelineAsync(DeliverySummary delivery)
-    {
-        _failures = [];
-        _timeline = delivery;
-
-        return Task.CompletedTask;
-    }
-
-    // Dropping the row disposes the panel, so the next open reads fresh instead of reusing stale state.
-    private void CloseTimeline() => _timeline = null;
-
-    private async Task ShowProofAsync(DeliverySummary delivery)
-    {
-        _failures = [];
-        _proof = delivery;
-
-        if (_proofDialog is not null)
-        {
-            await _proofDialog.ShowAsync();
-        }
-    }
-
-    private void CloseProof() => _proof = null;
-
-    private async Task SaveAsync()
-    {
-        if (_saving)
-        {
-            return;
-        }
-
-        _saving = true;
-
-        try
-        {
-            if (_form.Id is { } deliveryId)
-            {
-                // Every field present: this screen edits the whole card; an empty driver box must arrive as a present null.
-                await Dispatch.UpdateAsync(
-                    deliveryId,
-                    new UpdateDeliveryCommand(
-                        Optional<LocationInput>.Present(Coordinates(_form.Pickup)),
-                        Optional<LocationInput>.Present(Coordinates(_form.Dropoff)),
-                        Optional<string>.Present(_form.PackageDetails),
-                        Optional<decimal>.Present(_form.PackageWeightKg),
-                        Optional<string?>.Present(_form.DeliveryNotes),
-                        Optional<DateTimeOffset?>.Present(_form.WindowEarliestAt),
-                        Optional<DateTimeOffset?>.Present(_form.WindowLatestAt),
-                        Optional<int?>.Present(_form.DriverId),
-                        Optional<int?>.Present(_form.ClientId)),
-                    CircuitToken);
-            }
-
-            if (_form.Id is null)
-            {
-                await Dispatch.CreateAsync(
-                    new CreateDeliveryCommand(
-                        Coordinates(_form.Pickup),
-                        Coordinates(_form.Dropoff),
-                        _form.PackageDetails,
-                        _form.PackageWeightKg,
-                        _form.DeliveryNotes,
-                        _form.WindowEarliestAt,
-                        _form.WindowLatestAt,
-                        _form.DriverId,
-                        _form.ClientId),
-                    CircuitToken);
-            }
-
-            _failures = [];
-
-            await CloseFormAsync();
-        }
-        catch (DriveTrackException failure)
-        {
-            _failures = FailureKeys.For(failure);
-
-            return;
-        }
-        finally
-        {
-            _saving = false;
-        }
-
-        // Outside the try: the write has committed, so a failed refresh must not read as a refused save.
-        await LoadAsync();
-    }
-
-    private async Task OpenDeleteAsync(DeliverySummary delivery)
-    {
-        _failures = [];
-        _pendingDeletion = delivery;
-
-        if (_deleteDialog is not null)
-        {
-            await _deleteDialog.ShowAsync();
-        }
-    }
-
-    private async Task ConfirmDeleteAsync()
-    {
-        if (_pendingDeletion is not { } delivery)
-        {
-            return;
-        }
-
-        _pendingDeletion = null;
-
-        try
-        {
-            await Dispatch.DeleteAsync(delivery.Id, CircuitToken);
-
-            _failures = [];
-        }
-        catch (DriveTrackException failure)
-        {
-            _failures = FailureKeys.For(failure);
-
-            return;
-        }
-
-        // Outside the try: the delivery is gone, so a failed refresh must not read as a failed delete.
-        await LoadAsync();
-    }
-
-    private static LocationInput? Coordinates(MapLocation? point) =>
-        point is { } value ? new LocationInput(value.Latitude, value.Longitude) : null;
+    private DeliveryFormDialog? _formDialog;
 
     internal sealed class DeliveryFilter
     {
@@ -885,10 +410,6 @@
 
         public string? Dropoff { get; set; }
 
-        public string? PackageDetails { get; set; }
-
-        public string? DeliveryNotes { get; set; }
-
         public DeliveryStatus? Status { get; set; }
 
         public DateOnly? CreatedFrom { get; set; }
@@ -896,38 +417,5 @@
         public DateOnly? CreatedTo { get; set; }
 
         public bool OverdueOnly { get; set; }
-    }
-
-    internal sealed class DeliveryForm
-    {
-        public int? Id { get; set; }
-
-        public MapLocation? Pickup { get; set; }
-
-        public MapLocation? Dropoff { get; set; }
-
-        public PlaceSearch PickupSearch { get; }
-
-        public PlaceSearch DropoffSearch { get; }
-
-        public DeliveryForm()
-        {
-            PickupSearch = new PlaceSearch(point => Pickup = point);
-            DropoffSearch = new PlaceSearch(point => Dropoff = point);
-        }
-
-        public string? PackageDetails { get; set; }
-
-        public decimal PackageWeightKg { get; set; }
-
-        public string? DeliveryNotes { get; set; }
-
-        public DateTimeOffset? WindowEarliestAt { get; set; }
-
-        public DateTimeOffset? WindowLatestAt { get; set; }
-
-        public int? DriverId { get; set; }
-
-        public int? ClientId { get; set; }
     }
 }

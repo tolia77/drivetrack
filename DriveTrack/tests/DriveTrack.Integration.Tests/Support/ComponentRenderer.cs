@@ -30,10 +30,11 @@ internal static class ComponentRenderer
     public static Task<string> RenderThenAsync<TComponent>(
         Action<IServiceCollection> configureServices,
         Func<IServiceProvider, Task> act,
-        CultureInfo? culture = null)
+        CultureInfo? culture = null,
+        IDictionary<string, object?>? parameters = null)
         where TComponent : IComponent =>
         RenderAsync<TComponent>(
-            parameters: null,
+            parameters,
             configureServices,
             waitForQuiescence: true,
             culture,

@@ -14,3 +14,23 @@
 .dt-map[data-picker] {
     cursor: crosshair;
 }
+
+/* The lettered pins of a route (DtMap.razor.js builds them with L.divIcon). Leaflet's DOM is not
+   this component's markup, so the rules reach it through ::deep from the container. */
+.dt-map ::deep .dt-route-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: var(--dt-border-width-focus) solid var(--dt-surface-card);
+    border-radius: var(--dt-radius-pill);
+    background-color: var(--dt-ink);
+    color: var(--dt-ink-inverse);
+    font-size: var(--dt-label-font-size);
+    line-height: var(--dt-label-line-height);
+    font-weight: var(--dt-label-font-weight);
+    box-shadow: var(--dt-shadow-card);
+}
+
+.dt-map ::deep .dt-route-pin--b {
+    background-color: var(--dt-brand);
+}

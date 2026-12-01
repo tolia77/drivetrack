@@ -35,6 +35,10 @@ internal static class ScreenMatrix
 
         Router("/dashboard", UserRole.Dispatcher, UserRole.Admin),
         Router("/deliveries", UserRole.Dispatcher, UserRole.Admin),
+
+        // A template cannot be requested; the probe is a concrete id. It need not exist: the router decides
+        // before the page reads anything, and an unknown id is the page's own banner, still a 200.
+        Router("/deliveries/{Id:int}", UserRole.Dispatcher, UserRole.Admin) with { Probe = "/deliveries/1" },
         Router("/drivers", UserRole.Dispatcher, UserRole.Admin),
         Router("/vehicles", UserRole.Dispatcher, UserRole.Admin),
         Router("/shifts", UserRole.Dispatcher, UserRole.Admin),
@@ -93,4 +97,10 @@ internal sealed record ScreenRow(
     ScreenRefusal Refusal,
     IReadOnlyList<UserRole> Allowed,
     string? Service,
-    string? Guard);
+    string? Guard)
+{
+    // The address actually requested; a parameterised route names a concrete one.
+    public string? Probe { get; init; }
+
+    public string Path => Probe ?? Route;
+}

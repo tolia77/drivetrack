@@ -22,7 +22,7 @@ using DriveTrack.Web.Components.Shared.Screens;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using DeliveryFilter = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryFilter;
-using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveriesPage.DeliveryForm;
+using DeliveryForm = DriveTrack.Web.Components.Pages.Deliveries.DeliveryFormDialog.DeliveryForm;
 using RequestForm = DriveTrack.Web.Components.Pages.Deliveries.MyDeliveriesPage.RequestForm;
 
 namespace DriveTrack.Integration.Tests.Components;
@@ -30,14 +30,31 @@ namespace DriveTrack.Integration.Tests.Components;
 public partial class DeliveryScreenTests
 {
     [Fact]
-    public async Task The_form_embeds_two_pickers_and_a_location_cell_opens_a_third_map()
+    public async Task The_form_embeds_two_pickers_and_the_board_draws_no_other_map()
     {
-        // Static rendering can't click the cell, so assert it is an action rather than a dead label.
+        // The board's location dialog is gone: the route map is on the details page.
         var html = await RenderDeliveriesAsync(UserRole.Dispatcher);
 
         Assert.Equal(2, SharedMarkup.Occurrences(html, @"class=""dt-map"""));
-        Assert.Contains("dt-delivery-pickup", html, StringComparison.Ordinal);
-        Assert.Contains("dt-delivery-dropoff", html, StringComparison.Ordinal);
+        Assert.Contains(@"id=""delivery-form""", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_details_page_hosts_the_same_form_for_its_edit_action()
+    {
+        // One form component behind both pages: create on the board, edit on the details page.
+        var html = await RenderDetailsAsync(UserRole.Dispatcher);
+
+        Assert.Contains(@"id=""delivery-form""", html, StringComparison.Ordinal);
+        Assert.Contains("dt-delivery-save", html, StringComparison.Ordinal);
+
+        foreach (var page in new[] { "DeliveriesPage.razor", "DeliveryDetailsPage.razor" })
+        {
+            Assert.Contains(
+                "<DeliveryFormDialog @ref=",
+                SharedMarkup.ReadComponent("Pages", "Deliveries", page),
+                StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -152,19 +169,19 @@ public partial class DeliveryScreenTests
             new VehicleSummary(5, "Рено Мастер", "АА1234ВВ", 1200m, 42_000, new DateOnly(2026, 12, 1)),
         };
 
-        Assert.Equal(1200m, Web.Components.Pages.Deliveries.DeliveriesPage.CapacityOf(drivers, vehicles, driverId: 1));
+        Assert.Equal(1200m, Web.Components.Pages.Deliveries.DeliveryFormDialog.CapacityOf(drivers, vehicles, driverId: 1));
 
-        Assert.Null(Web.Components.Pages.Deliveries.DeliveriesPage.CapacityOf(drivers, vehicles, driverId: 2));
+        Assert.Null(Web.Components.Pages.Deliveries.DeliveryFormDialog.CapacityOf(drivers, vehicles, driverId: 2));
 
-        Assert.Null(Web.Components.Pages.Deliveries.DeliveriesPage.CapacityOf(drivers, vehicles, driverId: null));
-        Assert.Null(Web.Components.Pages.Deliveries.DeliveriesPage.CapacityOf(drivers, vehicles, driverId: 99));
+        Assert.Null(Web.Components.Pages.Deliveries.DeliveryFormDialog.CapacityOf(drivers, vehicles, driverId: null));
+        Assert.Null(Web.Components.Pages.Deliveries.DeliveryFormDialog.CapacityOf(drivers, vehicles, driverId: 99));
 
         // The driver holds a vehicle that fell outside the page of fleet rows the form fetched.
-        Assert.Null(Web.Components.Pages.Deliveries.DeliveriesPage.CapacityOf(drivers, [], driverId: 1));
+        Assert.Null(Web.Components.Pages.Deliveries.DeliveryFormDialog.CapacityOf(drivers, [], driverId: 1));
     }
 
     [Theory]
-    [InlineData("DeliveriesPage.razor", "_form", "")]
+    [InlineData("DeliveryFormDialog.razor", "_form", "")]
     [InlineData("MyDeliveriesPage.razor", "_request", "request-")]
     public void Each_address_box_is_wired_to_the_point_it_is_labelled_with(
         string fileName,

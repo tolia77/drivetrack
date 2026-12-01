@@ -40,8 +40,14 @@
     [Parameter]
     public int Zoom { get; set; } = 13;
 
+    // A route's far end: drawn as marker B beside Value as marker A, the view fitted to both.
+    [Parameter]
+    public MapLocation? Second { get; set; }
+
     // Kept so a re-render with an unchanged value doesn't re-centre a map the user has panned.
     private MapLocation? _centred;
+
+    private MapLocation? _centredSecond;
 
     private string AccessibleName => Label ?? Localizer["MapLabel"].Value;
 
@@ -56,22 +62,29 @@
             var longitude = Value?.Longitude ?? FallbackLongitude;
 
             _handle = await _module.InvokeAsync<IJSObjectReference>(
-                "create", _containerId, _self, latitude, longitude, Zoom, Picker);
+                "create", _containerId, _self, latitude, longitude, Zoom, Picker, Point(Second));
 
             _centred = Value;
+            _centredSecond = Second;
 
             return;
         }
 
-        if (_module is null || _handle is null || Value is not { } value || value == _centred)
+        if (_module is null || _handle is null || Value is not { } value
+            || (value == _centred && Second == _centredSecond))
         {
             return;
         }
 
         _centred = value;
+        _centredSecond = Second;
 
-        await _module.InvokeVoidAsync("setView", _handle, value.Latitude, value.Longitude);
+        await _module.InvokeVoidAsync("setView", _handle, value.Latitude, value.Longitude, Point(Second));
     }
+
+    // Null when there is no second point, so a single-point map stays exactly as it was.
+    private static object? Point(MapLocation? location) =>
+        location is { } point ? new { latitude = point.Latitude, longitude = point.Longitude } : null;
 
     [JSInvokable]
     public Task OnPickedAsync(double latitude, double longitude)

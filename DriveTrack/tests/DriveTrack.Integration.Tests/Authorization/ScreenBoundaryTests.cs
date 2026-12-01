@@ -83,7 +83,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
             string.Equals(candidate.Route, route, StringComparison.Ordinal));
 
         using var client = Client(world);
-        using var response = await GetAsync(client, route, cookie: null, cancellationToken);
+        using var response = await GetAsync(client, row.Path, cookie: null, cancellationToken);
 
         if (row.Refusal == ScreenRefusal.None)
         {
@@ -109,7 +109,7 @@ public class ScreenBoundaryTests(PostgresFixture postgres)
         foreach (var role in EndpointMatrix.Roles)
         {
             using var response = await GetAsync(
-                client, route, world.CookieFor(role), cancellationToken);
+                client, row.Path, world.CookieFor(role), cancellationToken);
 
             if (row.Allowed.Contains(role))
             {
