@@ -808,11 +808,13 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     line-height: var(--dt-label-line-height);
     font-weight: var(--dt-label-font-weight);
     cursor: pointer;
+    transition: opacity 150ms ease-out;
 }
 
+// Hover fades the button rather than filling it: the account and language buttons read as text, not controls.
 @media (hover: hover) {
     .dt-landing-menu-button:hover {
-        background-color: var(--dt-surface-sunken);
+        opacity: 0.7;
     }
 }
 
@@ -932,12 +934,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
 // animates. Keyed on the header so the sign-in header, on white, does not follow.
 .dt-landing-header--on-photo .dt-landing-menu-button {
     color: var(--landing-head-ink);
-}
-
-@media (hover: hover) {
-    .dt-landing-header--on-photo .dt-landing-menu-button:hover {
-        background-color: var(--landing-head-hover);
-    }
 }
 
 .dt-landing-header--on-photo .dt-landing-chevron {
