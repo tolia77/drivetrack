@@ -3,23 +3,11 @@ using Microsoft.Extensions.Logging;
 
 namespace DriveTrack.Infrastructure.Persistence;
 
-/// <summary>
-/// The single deterministic entry point to the schema: it is produced only by EF Core
-/// migrations, applied at container start before the web host accepts traffic.
-/// <para>
-/// This type never calls <c>EnsureCreated</c> and never swallows a connection or migration
-/// failure — starting without a schema is strictly worse than failing loudly, because the
-/// former only surfaces as a broken request much later.
-/// </para>
-/// </summary>
+/// <summary>Never calls EnsureCreated or swallows a failure: failing loudly at start beats a broken request later.</summary>
 public sealed class DatabaseMigrator(
     IDbContextFactory<AppDbContext> contextFactory,
     ILogger<DatabaseMigrator> logger)
 {
-    /// <summary>
-    /// Applies every migration the database is missing. A no-op when the database is already
-    /// at head. Any failure propagates.
-    /// </summary>
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);

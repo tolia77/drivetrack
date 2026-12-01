@@ -8,10 +8,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DriveTrack.Infrastructure.Persistence;
 
-/// <summary>
-/// One operation's persistence scope: one short-lived context, one transaction, one
-/// commit. Created by <see cref="UnitOfWorkFactory"/> and disposed by the caller.
-/// </summary>
 public sealed class UnitOfWork : IUnitOfWork
 {
     private readonly AppDbContext _context;
@@ -25,8 +21,6 @@ public sealed class UnitOfWork : IUnitOfWork
         _transaction = transaction;
         _identity = identity;
 
-        // The Identity managers are built over this same context, so a user, its role row and
-        // its subtype row are staged against one change tracker inside one transaction.
         Users = new EfUserAccountRepository(context, identity);
         Clients = new EfClientRepository(context);
         Drivers = new EfDriverRepository(context);
@@ -40,40 +34,28 @@ public sealed class UnitOfWork : IUnitOfWork
         Messages = new EfMessageRepository(context);
     }
 
-    /// <inheritdoc />
     public IUserAccountRepository Users { get; }
 
-    /// <inheritdoc />
     public IClientRepository Clients { get; }
 
-    /// <inheritdoc />
     public IDriverRepository Drivers { get; }
 
-    /// <inheritdoc />
     public IVehicleRepository Vehicles { get; }
 
-    /// <inheritdoc />
     public IDeliveryRepository Deliveries { get; }
 
-    /// <inheritdoc />
     public IShiftRepository Shifts { get; }
 
-    /// <inheritdoc />
     public IReviewRepository Reviews { get; }
 
-    /// <inheritdoc />
     public IProofOfDeliveryRepository ProofOfDeliveries { get; }
 
-    /// <inheritdoc />
     public INotificationAttemptRepository NotificationAttempts { get; }
 
-    /// <inheritdoc />
     public ITimelineEntryRepository TimelineEntries { get; }
 
-    /// <inheritdoc />
     public IMessageRepository Messages { get; }
 
-    /// <inheritdoc />
     public async Task CommitAsync(CancellationToken cancellationToken)
     {
         if (_committed)
@@ -90,17 +72,8 @@ public sealed class UnitOfWork : IUnitOfWork
         }
         catch (DbUpdateConcurrencyException exception)
         {
-            // Ahead of the arm below, because this derives from DbUpdateException and the translator
-            // only recognises SQLSTATEs - so without this arm a lost update falls through as an
-            // unmodelled defect and leaves as a 500.
-            //
-            // It is a 409 for the same reason a unique violation is: the request collided with the
-            // current state of a row somebody else changed first. Two administrators editing or
-            // deleting the same account is the ordinary way to reach it, and the caller's next move
-            // is to re-read and try again - which is what a conflict means and what a 500 does not.
-            // A delivery reaches it too, through its xmin token: two status changes read from the
-            // same row (a driver's double-submit included) leave one winner and one 409, rather than
-            // two timeline entries naming the same previous status and two emails.
+            // Must precede the DbUpdateException arm (its base type). A lost update - two admins, or a delivery's
+            // xmin token on a double-submit - is a 409 conflict, not a 500.
             throw new ConflictException(
                 ErrorCode.COMMON_CONFLICT,
                 "The row was changed or removed by another caller since it was read.",
@@ -108,21 +81,12 @@ public sealed class UnitOfWork : IUnitOfWork
         }
         catch (DbUpdateException exception)
         {
-            // A unique or check violation leaves here as a typed failure carrying a contract
-            // code; anything else is returned unchanged and surfaces as the 500 envelope. The
-            // original is kept as the InnerException either way, so the log still has the SQL detail
-            // the wire never sees.
-            //
-            // This is the commit, and the last place a constraint can be caught, but it is not the
-            // only place: EfUserAccountRepository.FlushAsync saves inside this transaction to
-            // materialize the identity key a subtype row's foreign key needs, and calls the same
-            // translator so the two answer alike. Those two are the whole set.
+            // EfUserAccountRepository.FlushAsync is the only other caller of the translator.
             var translated = PostgresConstraintTranslator.Translate(exception);
 
             if (ReferenceEquals(translated, exception))
             {
-                // Not a constraint the contract models. Rethrow in place so the original stack
-                // trace survives; "throw translated" would overwrite it with this line.
+                // Rethrow in place to keep the original stack trace.
                 throw;
             }
 
@@ -132,31 +96,22 @@ public sealed class UnitOfWork : IUnitOfWork
         _committed = true;
     }
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         try
         {
-            // Disposing an uncommitted transaction rolls it back, which is what makes "dispose
-            // without commit" the safe default: a failure part-way through a multi-step write
-            // leaves nothing behind without every caller remembering to say so.
             await _transaction.DisposeAsync();
         }
         finally
         {
             try
             {
-                // Before the context: disposing a manager disposes its store, and a store built over
-                // a context that has already gone back to the pool is a use-after-free waiting to
-                // happen. In its own try for the same reason the context disposal is in a finally -
-                // an unguarded throw here would strand the pooled context this block exists to return.
+                // Before the context: a manager's store must not outlive the pooled context.
                 _identity.Dispose();
             }
             finally
             {
-                // In a finally because the context comes from a pool: a transaction or manager
-                // disposal that throws - a dropped connection during rollback is the ordinary case -
-                // would otherwise leak one context per failure until the pool ran dry.
+                // In a finally so a throwing rollback cannot leak a pooled context.
                 await _context.DisposeAsync();
             }
         }

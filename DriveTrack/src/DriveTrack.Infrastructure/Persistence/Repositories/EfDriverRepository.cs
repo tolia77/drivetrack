@@ -9,18 +9,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Infrastructure.Persistence.Repositories;
 
-/// <summary>EF Core implementation of <see cref="IDriverRepository"/>. See <see cref="EfClientRepository"/> for the materialization rules every repository here follows.</summary>
 internal sealed class EfDriverRepository(AppDbContext context) : IDriverRepository
 {
-    /// <inheritdoc />
     public Task<Driver?> GetByIdAsync(DriverId id, CancellationToken cancellationToken) =>
-        // Tracked, because this is the row an update writes through, and the vehicle travels with
-        // it so a summary can name the assignment without a second capability's repository.
         context.Drivers
             .Include(driver => driver.Vehicle)
             .FirstOrDefaultAsync(driver => driver.Id == id, cancellationToken);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Driver>> ListAsync(CancellationToken cancellationToken) =>
         await context.Drivers
             .AsNoTracking()
@@ -28,7 +23,6 @@ internal sealed class EfDriverRepository(AppDbContext context) : IDriverReposito
             .OrderBy(driver => driver.Id)
             .ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
     public async Task<Paged<DriverRow>> ListPageAsync(
         ListDriversQuery query,
         DriverSort? sort,
@@ -36,10 +30,7 @@ internal sealed class EfDriverRepository(AppDbContext context) : IDriverReposito
     {
         ArgumentNullException.ThrowIfNull(query);
 
-        // The account fields are joined on rather than read per driver afterwards: the search and
-        // three of the sorts are about them. An inner join, because a driver row without its account
-        // breaks a foreign key the schema declares; `(int)(object)` is the one translatable spelling
-        // of "the integer behind this typed id".
+        // (int)(object) is the one translatable spelling of the integer behind a typed id.
         var rows = context.Drivers
             .AsNoTracking()
             .Join(
@@ -84,14 +75,10 @@ internal sealed class EfDriverRepository(AppDbContext context) : IDriverReposito
                 DriverSort.LicenseNumber => filtered.SortBy(row => row.Driver.LicenseNumber, descending)
                     .ThenSortBy(row => row.Driver.Id, descending),
 
-                // A driver with no vehicle is neither first nor last in a list of vehicles.
                 DriverSort.Vehicle => filtered
                     .SortNullsLastBy(row => row.Vehicle == null ? null : row.Vehicle.Model, descending)
                     .ThenSortBy(row => row.Driver.Id, descending),
 
-                // The rating average, as an aggregate over the reviews of the driver's deliveries - the
-                // same join ListDriverRatingsAsync groups. Unreviewed drivers have none, and stay at
-                // the far end in both directions.
                 DriverSort.Rating => filtered
                     .SortNullsLastBy(
                         row => context.Reviews
@@ -112,18 +99,15 @@ internal sealed class EfDriverRepository(AppDbContext context) : IDriverReposito
 
         return page.Map(row =>
         {
-            // The vehicle travels with the driver, exactly as ListAsync's Include loads it, so the
-            // summary can name the assignment without a second capability's repository.
             row.Driver.Vehicle = row.Vehicle;
 
             return new DriverRow(row.Driver, row.FirstName, row.LastName, row.Email);
         });
     }
 
-    /// <inheritdoc />
     public void Add(Driver driver) => context.Drivers.Add(driver);
 
-    /// <summary>The shape the roster query is filtered and sorted in: an initializer, so EF can see through it.</summary>
+    // Populated by an object initializer so EF can translate queries over it.
     private sealed class Row
     {
         public Driver Driver { get; init; } = null!;

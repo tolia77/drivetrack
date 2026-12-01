@@ -5,35 +5,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Infrastructure.Persistence.Repositories;
 
-/// <summary>EF Core implementation of <see cref="IMessageRepository"/>. See <see cref="EfClientRepository"/> for the materialization rules every repository here follows.</summary>
 internal sealed class EfMessageRepository(AppDbContext context) : IMessageRepository
 {
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Message>> ListForDriverAsync(
         DriverId driverId,
         CancellationToken cancellationToken) =>
         await context.Messages
-            // A history is read, never edited: nothing here is written back, so tracking it would
-            // only be change detection over rows no code path changes.
             .AsNoTracking()
-            // The thread key, and the same one the row was written against. The
-            // (driver_id, sent_at) index declared on the table serves exactly this shape.
             .Where(message => message.DriverId == driverId)
-            // Id breaks a tie, for the reason the timeline read gives: two messages written in one
-            // transaction share an instant, and the thread needs an order rather than an almost-order.
+            // Id breaks ties: messages written in one transaction share an instant.
             .OrderBy(message => message.SentAt)
             .ThenBy(message => message.Id)
             .ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Message>> ListLatestPerDriverAsync(
         int limit,
         CancellationToken cancellationToken) =>
         await context.Messages
             .AsNoTracking()
-            // A message is its conversation's newest when no later one exists on the same thread.
-            // The id settles two messages written at one instant, the tie the thread read breaks
-            // the same way, so exactly one row per driver survives.
+            // Newest per thread: no later message on the same driver, with id breaking same-instant ties.
             .Where(message => !context.Messages.Any(later =>
                 later.DriverId == message.DriverId
                 && (later.SentAt > message.SentAt
@@ -43,6 +33,5 @@ internal sealed class EfMessageRepository(AppDbContext context) : IMessageReposi
             .Take(limit)
             .ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
     public void Add(Message message) => context.Messages.Add(message);
 }

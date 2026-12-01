@@ -8,10 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Infrastructure.Persistence.Repositories;
 
-/// <summary>EF Core implementation of <see cref="INotificationAttemptRepository"/>. See <see cref="EfClientRepository"/> for the materialization rules every repository here follows.</summary>
 internal sealed class EfNotificationAttemptRepository(AppDbContext context) : INotificationAttemptRepository
 {
-    /// <inheritdoc />
     public Task<Paged<NotificationAttempt>> ListAsync(
         ListNotificationAttemptsQuery query,
         NotificationSort? sort,
@@ -21,11 +19,8 @@ internal sealed class EfNotificationAttemptRepository(AppDbContext context) : IN
 
         var descending = query.Descending;
 
-        // Ordered before OFFSET and LIMIT, because an unordered OFFSET is a page that can
-        // repeat and skip rows between requests - and every order ends on the id, because two
-        // attempts written by one commit share an instant to the microsecond.
-        //
-        // With no column named the log reads newest first; the direction flag turns that round.
+        // Every order ends on id: an unordered OFFSET can repeat or skip rows, and attempts from one
+        // commit share an instant. With no sort named the log reads newest first.
         return context.NotificationAttempts.AsNoTracking().ToPageAsync(
             rows => sort switch
             {
@@ -49,6 +44,5 @@ internal sealed class EfNotificationAttemptRepository(AppDbContext context) : IN
             cancellationToken);
     }
 
-    /// <inheritdoc />
     public void Add(NotificationAttempt attempt) => context.NotificationAttempts.Add(attempt);
 }

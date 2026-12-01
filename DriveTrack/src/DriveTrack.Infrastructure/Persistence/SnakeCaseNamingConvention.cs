@@ -6,18 +6,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 
 namespace DriveTrack.Infrastructure.Persistence;
 
-/// <summary>
-/// Rewrites every table, column, key, foreign key, index and check-constraint name in the
-/// model to snake_case.
-/// <para>
-/// It runs as a model-finalizing convention rather than as a statement at the end of
-/// <c>OnModelCreating</c>, so it cannot be outrun by configuration added after
-/// that call — finalizing conventions see the completed model whatever order it was built in.
-/// </para>
-/// </summary>
+/// <summary>A model-finalizing convention, so configuration added in any order cannot escape it.</summary>
 public sealed class SnakeCaseNamingConvention : IModelFinalizingConvention
 {
-    /// <inheritdoc />
     public void ProcessModelFinalizing(
         IConventionModelBuilder modelBuilder,
         IConventionContext<IConventionModelBuilder> context)
@@ -34,8 +25,7 @@ public sealed class SnakeCaseNamingConvention : IModelFinalizingConvention
 
             foreach (var property in entity.GetProperties())
             {
-                // Falls back to the property's own configured column name, never to the CLR
-                // member name, so an explicit HasColumnName survives the rewrite.
+                // Fall back to the configured column name, never the CLR name, so HasColumnName survives.
                 var columnName = storeObject is null
                     ? property.GetColumnName()
                     : property.GetColumnName(storeObject.Value) ?? property.GetColumnName();
@@ -73,8 +63,6 @@ public sealed class SnakeCaseNamingConvention : IModelFinalizingConvention
                 }
             }
 
-            // Most of the schema's invariants are check constraints; their names
-            // are part of the schema and follow the same policy.
             foreach (var checkConstraint in entity.GetCheckConstraints().ToList())
             {
                 var name = checkConstraint.Name;
@@ -86,10 +74,6 @@ public sealed class SnakeCaseNamingConvention : IModelFinalizingConvention
         }
     }
 
-    /// <summary>
-    /// Converts a PascalCase or camelCase identifier to snake_case, leaving an identifier
-    /// that is already snake_case unchanged.
-    /// </summary>
     private static string ToSnakeCase(string name)
     {
         if (string.IsNullOrEmpty(name))

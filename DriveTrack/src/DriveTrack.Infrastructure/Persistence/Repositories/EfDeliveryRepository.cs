@@ -11,27 +11,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DriveTrack.Infrastructure.Persistence.Repositories;
 
-/// <summary>EF Core implementation of <see cref="IDeliveryRepository"/>. See <see cref="EfClientRepository"/> for the materialization rules every repository here follows.</summary>
 internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepository
 {
-    /// <summary>
-    /// The decimals a coordinate is shown with when a place has no address - the board's cell
-    /// formats it <c>0.#####</c> - so the text the filter and the sort read is the text the cell
-    /// shows, and typing what is on screen finds the row. Rounded as numeric and turned back into a
-    /// double - <c>round(x::numeric, 5)::float8::text</c> - because PostgreSQL has no two-argument
-    /// round for a double, and numeric's own text would keep the trailing zeros the cell drops.
-    /// </summary>
+    // Matches the board's 0.##### coordinate format so filtering on the shown text finds the row.
+    // Rounded via numeric and back to double: PostgreSQL has no two-argument round for a double, and
+    // numeric's text would keep trailing zeros.
     private const int CoordinateDecimals = 5;
 
-    /// <inheritdoc />
     public Task<Delivery?> GetByIdAsync(int id, CancellationToken cancellationToken) =>
-        // No Include, and the delete path depends on it: a tracked timeline entry would make EF
-        // issue its own DELETE at trigger depth 1, where the append-only guard raises. The owned
-        // locations still load, because an owned type is columns of this row rather than a
-        // navigation to another one.
+        // No Include, deliberately: a tracked timeline entry would make EF delete it at trigger depth 1,
+        // where the append-only guard raises.
         context.Deliveries.FirstOrDefaultAsync(delivery => delivery.Id == id, cancellationToken);
 
-    /// <inheritdoc />
     public Task<Delivery?> FindVisibleAsync(
         int id,
         AccessScope scope,
@@ -39,9 +30,7 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
     {
         var rows = context.Deliveries.AsNoTracking().Where(delivery => delivery.Id == id);
 
-        // The same narrowing ListAsync applies, on a single row: a driver asking about a delivery
-        // that is not theirs gets no row rather than a row they then have to be refused, so the
-        // answer is 404 and nothing about the delivery's existence is disclosed.
+        // Out-of-scope rows are filtered in SQL so the answer is 404 and existence is not disclosed.
         if (scope.DriverId is { } driverId)
         {
             rows = rows.Where(delivery => delivery.DriverId == driverId);
@@ -55,7 +44,6 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
         return rows.FirstOrDefaultAsync(cancellationToken);
     }
 
-    /// <inheritdoc />
     public async Task<Paged<DeliveryRow>> ListAsync(
         AccessScope scope,
         DeliveryListCriteria criteria,
@@ -63,11 +51,8 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
     {
         ArgumentNullException.ThrowIfNull(criteria);
 
-        // The scope is the first WHERE, so every filter below narrows what the caller may see
-        // and the total counts exactly that - never another client's rows, not even as a number.
         var deliveries = Scoped(context.Deliveries.AsNoTracking(), scope);
 
-        // The filters on the delivery's own columns, before the names are joined on.
         if (criteria.Status is { } status)
         {
             deliveries = deliveries.Where(delivery => delivery.Status == status);
@@ -89,9 +74,7 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
 
         if (criteria.OverdueAt is { } now)
         {
-            // The shared rule as an expression, so the filter and the badge on each row are one
-            // rule rather than two that agree today. Offset zero, because the column is timestamptz
-            // and Npgsql only writes a DateTimeOffset parameter at offset zero.
+            // Npgsql only writes a DateTimeOffset parameter at offset zero.
             deliveries = deliveries.Where(OverdueRule.At(now.ToUniversalTime()));
         }
 
@@ -111,12 +94,8 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
                 EF.Functions.ILike(delivery.DeliveryNotes!, pattern, ListQueries.EscapeCharacter));
         }
 
-        // The values the board shows that are not columns of this row: each party's name, read off
-        // the Identity account two hops away, and each place as its cell reads it - the address, or
-        // the coordinates when none has been resolved. Correlated subqueries rather than
-        // joins, so an unassigned delivery stays in the list with a null name. The `(int)(object)`
-        // cast is the one spelling of "the integer behind this typed id" EF translates - a no-op
-        // `::int` - because a value converter's `.Value` cannot be read inside a query.
+        // Correlated subqueries rather than joins, so an unassigned delivery stays with a null name.
+        // (int)(object) is the one translatable spelling of the integer behind a typed id.
         var rows = deliveries.Select(delivery => new Row
         {
             Delivery = delivery,
@@ -179,15 +158,11 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
 
         var descending = criteria.Descending;
 
-        // Every order ends on the row id, in the same direction, so paging through a sorted list
-        // never shows a row twice or skips one. A text column with no value - an unassigned driver,
-        // an empty note - sorts as the empty string, at the start ascending and the end descending.
+        // Every order ends on the id so paging never repeats or skips a row.
         var page = await rows.ToPageAsync(
             filtered => criteria.Sort switch
             {
-                // By when the parcel is first due. Deliveries promised no window stay at the far end
-                // in both directions: "nothing is due" is neither the earliest thing on the board
-                // nor the latest.
+                // Deliveries with no window sort last in both directions.
                 DeliverySort.Window => filtered.SortNullsLastBy(row => row.Due, descending)
                     .ThenSortBy(row => row.Delivery.Id, descending),
                 DeliverySort.Driver => filtered.SortBy(row => row.DriverName ?? string.Empty, descending)
@@ -204,15 +179,13 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
                     .SortBy(row => row.Delivery.DeliveryNotes ?? string.Empty, descending)
                     .ThenSortBy(row => row.Delivery.Id, descending),
 
-                // By the lifecycle rather than by the stored name: alphabetically "Delivered" would
-                // come before "Pending" for no reason a dispatcher could name.
+                // By lifecycle rank, not alphabetically.
                 DeliverySort.Status => filtered
                     .SortBy(ListQueries.Rank<Row, DeliveryStatus>(row => row.Delivery.Status), descending)
                     .ThenSortBy(row => row.Delivery.Id, descending),
                 DeliverySort.CreatedAt => filtered.SortBy(row => row.Delivery.CreatedAt, descending)
                     .ThenSortBy(row => row.Delivery.Id, descending),
 
-                // Newest first. The id is a total order on its own, so it is the whole ORDER BY.
                 _ => filtered.SortBy(row => row.Delivery.Id, !descending),
             },
             criteria.Offset,
@@ -222,7 +195,6 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
         return page.Map(row => new DeliveryRow(row.Delivery, row.DriverName, row.ClientName));
     }
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Delivery>> ListVisibleAsync(
         AccessScope scope,
         CancellationToken cancellationToken) =>
@@ -230,7 +202,6 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
             .OrderByDescending(delivery => delivery.Id)
             .ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Delivery>> ListByIdsAsync(
         AccessScope scope,
         IReadOnlyCollection<int> ids,
@@ -240,22 +211,17 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
 
         if (ids.Count == 0)
         {
-            // An IN () clause is not a query PostgreSQL can run, and a round trip that can only
-            // answer nothing is a round trip worth not making.
+            // PostgreSQL cannot run an empty IN () clause.
             return [];
         }
 
-        // Distinct because the caller's rows may name one delivery more than once; the database
-        // would answer the row once either way, but the parameter list has no reason to repeat.
         var keys = ids.Distinct().ToArray();
 
         var rows = context.Deliveries
             .AsNoTracking()
             .Where(delivery => keys.Contains(delivery.Id));
 
-        // The same narrowing ListAsync applies, and for the same reason: a row outside the
-        // scope is absent from the answer rather than present and then filtered, so no caller can
-        // learn of a delivery they may not see by naming its id.
+        // Scoped in SQL so naming an id cannot reveal a delivery outside the caller's scope.
         if (scope.DriverId is { } driverId)
         {
             rows = rows.Where(delivery => delivery.DriverId == driverId);
@@ -269,17 +235,11 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
         return await rows.ToListAsync(cancellationToken);
     }
 
-    /// <inheritdoc />
     public Task<decimal?> FindHeaviestActiveWeightForDriverAsync(
         DriverId driverId,
         CancellationToken cancellationToken) =>
-        // Max rather than Sum, and that is the whole reading of the capacity rule: a vehicle carries one
-        // parcel at a time, so the question is whether the heaviest one fits, not whether the
-        // driver's whole outstanding load would.
-        //
-        // One aggregate rather than a page of rows the caller would have to walk, and Max over a
-        // nullable projection answers null for an empty set instead of throwing the way Max over a
-        // non-nullable one would.
+        // Max rather than Sum: a vehicle carries one parcel at a time. Max over a nullable projection
+        // returns null for an empty set instead of throwing.
         context.Deliveries
             .AsNoTracking()
             .Where(delivery => delivery.DriverId == driverId)
@@ -288,26 +248,20 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
             .Select(delivery => (decimal?)delivery.PackageWeightKg)
             .MaxAsync(cancellationToken);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<DeliveryStatusCount>> CountByStatusAsync(
         CancellationToken cancellationToken) =>
-        // Grouped in the database: the answer is four numbers, and the table is the whole history.
         await context.Deliveries
             .AsNoTracking()
             .GroupBy(delivery => delivery.Status)
             .Select(group => new DeliveryStatusCount(group.Key, group.Count()))
             .ToListAsync(cancellationToken);
 
-    /// <inheritdoc />
     public Task<int> CountOverdueAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
-        // The shared rule as an expression, so the count and the board's per-row flag are one rule
-        // rather than two that agree today. Offset zero, because the column is timestamptz and
         // Npgsql only writes a DateTimeOffset parameter at offset zero.
         context.Deliveries
             .AsNoTracking()
             .CountAsync(OverdueRule.At(now.ToUniversalTime()), cancellationToken);
 
-    /// <inheritdoc />
     public Task<int> CountUnassignedOpenAsync(CancellationToken cancellationToken) =>
         context.Deliveries
             .AsNoTracking()
@@ -316,7 +270,6 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
                 || delivery.Status == DeliveryStatus.InTransit)
             .CountAsync(cancellationToken);
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<Delivery>> ListOpenStartingBetweenAsync(
         DateTimeOffset from,
         DateTimeOffset until,
@@ -326,8 +279,6 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
         var start = from.ToUniversalTime();
         var end = until.ToUniversalTime();
 
-        // The id breaks a tie between two windows opening at the same minute, so the list does not
-        // reshuffle between two reads of an unchanged table.
         return await context.Deliveries
             .AsNoTracking()
             .Where(delivery => delivery.Status == DeliveryStatus.Pending
@@ -339,16 +290,10 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
             .ToListAsync(cancellationToken);
     }
 
-    /// <inheritdoc />
     public void Add(Delivery delivery) => context.Deliveries.Add(delivery);
 
-    /// <inheritdoc />
     public void Remove(Delivery delivery) => context.Deliveries.Remove(delivery);
 
-    /// <summary>
-    /// The caller's narrowing as a WHERE: a driver sees the deliveries assigned to them, a client the ones
-    /// they asked for, and dispatch every row.
-    /// </summary>
     private static IQueryable<Delivery> Scoped(IQueryable<Delivery> rows, AccessScope scope)
     {
         if (scope.DriverId is { } driverId)
@@ -364,7 +309,7 @@ internal sealed class EfDeliveryRepository(AppDbContext context) : IDeliveryRepo
         return rows;
     }
 
-    /// <summary>The shape the list query is filtered and sorted in: an initializer, so EF can see through it.</summary>
+    // Populated by an object initializer so EF can translate queries over it.
     private sealed class Row
     {
         public Delivery Delivery { get; init; } = null!;

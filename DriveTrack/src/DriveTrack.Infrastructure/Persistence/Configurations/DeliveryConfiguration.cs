@@ -6,20 +6,14 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DriveTrack.Infrastructure.Persistence.Configurations;
 
-/// <summary>Mapping for <see cref="Delivery"/>, including its two embedded locations.</summary>
 internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Delivery> builder)
     {
         builder.ToTable("Deliveries", table =>
         {
-            // A weight of zero or below is not a validation nicety - it is a row that
-            // must not exist, so it is refused by the database rather than by a service.
             table.HasCheckConstraint("CK_Deliveries_PackageWeightKg", "package_weight_kg > 0");
 
-            // Either bound may stand alone, and both may be absent; only an inverted
-            // pair is rejected.
             table.HasCheckConstraint(
                 "CK_Deliveries_DeliveryWindow",
                 "window_earliest_at IS NULL OR window_latest_at IS NULL "
@@ -28,17 +22,15 @@ internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
 
         builder.HasKey(delivery => delivery.Id);
 
-        // Optimistic concurrency on PostgreSQL's xmin system column, so no real column is added.
-        // Without it two status changes read from the same row both commit, each writing a timeline
-        // entry and queuing an email; with it the loser's UPDATE matches no row and UnitOfWork turns
-        // that into a 409 COMMON_CONFLICT. A shadow property: nothing in the domain reads it.
+        // Optimistic concurrency on PostgreSQL's xmin (shadow property, no real column): the loser of two
+        // racing status changes becomes a 409 instead of a duplicate timeline entry and email.
         builder.Property<uint>("Version").IsRowVersion();
 
         builder.Property(delivery => delivery.PackageDetails).HasMaxLength(1000).IsRequired();
         builder.Property(delivery => delivery.DeliveryNotes).HasMaxLength(1000);
         builder.Property(delivery => delivery.PackageWeightKg).HasPrecision(10, 3);
 
-        // The stored value is the member name, so reordering the enum cannot remap rows.
+        // Stored as the member name, so reordering the enum cannot remap rows.
         builder.Property(delivery => delivery.Status)
             .HasConversion<string>()
             .HasMaxLength(32)
@@ -47,15 +39,11 @@ internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         ConfigureLocation(builder, delivery => delivery.PickupLocation, "Pickup");
         ConfigureLocation(builder, delivery => delivery.DropoffLocation, "Dropoff");
 
-        // A deleted client leaves its deliveries standing, unowned.
         builder.HasOne<Client>()
             .WithMany(client => client.Deliveries)
             .HasForeignKey(delivery => delivery.ClientId)
             .OnDelete(DeleteBehavior.SetNull);
 
-        // An unassigned delivery is legal, so a deleted driver nulls the
-        // assignment instead of taking the delivery with it - or, as in the original, raising
-        // a database error because the key was never declared at all.
         builder.HasOne<Driver>()
             .WithMany(driver => driver.Deliveries)
             .HasForeignKey(delivery => delivery.DriverId)
@@ -66,11 +54,6 @@ internal sealed class DeliveryConfiguration : IEntityTypeConfiguration<Delivery>
         builder.HasIndex(delivery => delivery.Status);
     }
 
-    /// <summary>
-    /// Embeds a <c>Location</c> in the delivery's own row with an explicit column prefix:
-    /// there is no <c>locations</c> table, so editing a location is an update of this
-    /// row and cannot orphan anything.
-    /// </summary>
     private static void ConfigureLocation(
         EntityTypeBuilder<Delivery> builder,
         System.Linq.Expressions.Expression<Func<Delivery, Domain.Common.Location?>> navigation,

@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DriveTrack.Infrastructure.Persistence.Configurations;
 
-/// <summary>Mapping for <see cref="Message"/>.</summary>
 internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Message> builder)
     {
         builder.ToTable("Messages");
@@ -17,19 +15,15 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
 
         builder.Property(message => message.Text).HasMaxLength(2000).IsRequired();
 
-        // The thread key is the driver row. WithMany() names no navigation because chat is kept
-        // severable - Driver holds no path back into the chat module.
+        // No navigation back from Driver, so chat stays severable.
         builder.HasOne<Driver>()
             .WithMany()
             .HasForeignKey(message => message.DriverId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // A driver's thread is read oldest first; this is the index that serves it.
         builder.HasIndex(message => new { message.DriverId, message.SentAt });
 
-        // The set-null foreign key onto asp_net_users is declared in the migration, for the
-        // reason IdentityModelConfiguration gives. This index is what keeps that set-null from
-        // scanning the whole table when a user is deleted.
+        // The set-null FK is in the migration; this index keeps that set-null from scanning the table.
         builder.HasIndex(message => message.SenderUserId);
     }
 }

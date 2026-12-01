@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DriveTrack.Infrastructure.Persistence.Configurations;
 
-/// <summary>Mapping for <see cref="ProofOfDelivery"/>.</summary>
 internal sealed class ProofOfDeliveryConfiguration : IEntityTypeConfiguration<ProofOfDelivery>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<ProofOfDelivery> builder)
     {
         builder.ToTable("ProofOfDeliveries");
@@ -16,7 +14,6 @@ internal sealed class ProofOfDeliveryConfiguration : IEntityTypeConfiguration<Pr
 
         builder.Property(proof => proof.RecipientName).HasMaxLength(200).IsRequired();
 
-        // The capture point is embedded in this row, like the delivery's own two.
         builder.OwnsOne(proof => proof.CaptureLocation, location =>
         {
             location.Property(value => value.Latitude).HasColumnName("CaptureLatitude");
@@ -30,15 +27,13 @@ internal sealed class ProofOfDeliveryConfiguration : IEntityTypeConfiguration<Pr
 
         builder.Navigation(proof => proof.CaptureLocation).IsRequired();
 
-        // One proof per delivery, and it dies with the delivery. Declaring the
-        // relationship one-to-one is what produces the unique index on delivery_id.
+        // One-to-one is what produces the unique index on delivery_id.
         builder.HasOne<Delivery>()
             .WithOne(delivery => delivery.ProofOfDelivery)
             .HasForeignKey<ProofOfDelivery>(proof => proof.DeliveryId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // As on messages and the timeline: the foreign key is in the migration, the index that
-        // makes its set-null cheap is here.
+        // The set-null FK is in the migration; this index keeps that set-null from scanning the table.
         builder.HasIndex(proof => proof.CapturedByUserId);
     }
 }

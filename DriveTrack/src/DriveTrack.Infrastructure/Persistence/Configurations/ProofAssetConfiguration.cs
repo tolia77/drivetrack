@@ -4,14 +4,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DriveTrack.Infrastructure.Persistence.Configurations;
 
-/// <summary>Mapping for <see cref="ProofAsset"/>.</summary>
 internal sealed class ProofAssetConfiguration : IEntityTypeConfiguration<ProofAsset>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<ProofAsset> builder)
     {
-        // Named explicitly: this entity has no DbSet of its own - it is reached through its
-        // proof - and without a DbSet EF would take the singular type name for the table.
+        // Named explicitly: with no DbSet, EF would take the singular type name.
         builder.ToTable("ProofAssets");
 
         builder.HasKey(asset => asset.Id);

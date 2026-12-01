@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DriveTrack.Infrastructure.Persistence.Configurations;
 
-/// <summary>Mapping for <see cref="NotificationAttempt"/>.</summary>
 internal sealed class NotificationAttemptConfiguration : IEntityTypeConfiguration<NotificationAttempt>
 {
-    /// <inheritdoc />
     public void Configure(EntityTypeBuilder<NotificationAttempt> builder)
     {
         builder.ToTable("NotificationAttempts");
@@ -28,8 +26,7 @@ internal sealed class NotificationAttemptConfiguration : IEntityTypeConfiguratio
         builder.Property(attempt => attempt.Recipient).HasMaxLength(256).IsRequired();
         builder.Property(attempt => attempt.Error).HasMaxLength(1000);
 
-        // No navigation on Delivery: an attempt is written after the delivery's transaction has
-        // already committed, so it never belongs to the delivery's tracked graph.
+        // No navigation: attempts are written after the delivery's transaction commits.
         builder.HasOne<Delivery>()
             .WithMany()
             .HasForeignKey(attempt => attempt.DeliveryId)
