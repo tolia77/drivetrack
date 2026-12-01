@@ -1,54 +1,16 @@
-// =============================================================================
-// The single owner of every literal visual value in the app.
-//
-// This is the ONLY project file allowed to contain a raw colour, length, radius,
-// shadow or font stack. `Styles/vendor/**` is untouched third-party source and is
-// exempt; everything else - the Bootstrap bridge, the theme, every `.razor.css` -
-// must reference a token. `DesignTokenTests` enforces that.
-//
-// The values are transcribed from the design system's own token definitions,
-// and each token carries its `usage` sentence as its comment. That prose is the
-// palette's only documentation: it is what stops a later reader re-deriving a
-// value from the pixels of a screenshot and getting a different answer.
-//
-// Two layers, and the distinction is load-bearing:
-//
-//   * PRIMITIVES (`$dt-teal-600`) name a value in the palette. Nothing outside
-//     this file may name one: a component that says "teal" cannot be restyled
-//     without editing the component.
-//   * SEMANTICS (`$dt-action-edit`) name a *role*. Components consume these, and
-//     only these, so a palette change is a one-line edit here.
-//
-// The semantic layer is also published as a map (`$dt-tokens`) so `_theme.scss`
-// can emit every entry as a `--dt-*` custom property mechanically - a semantic
-// token cannot exist at compile time and be missing at runtime.
-//
-// The `--dt-` prefix is kept rather than matching the design's unprefixed
-// `--surface-card`: globals like `--border` and `--ink` would sit in the same
-// `:root` as vendored Leaflet's, and the prefix costs one interpolation in
-// `_theme.scss`.
-// =============================================================================
+// The only project file allowed to contain literal visual values; DesignTokenTests enforces this.
+// Primitives name palette values and are private to this file; semantics name roles and are what
+// components consume. The `--dt-` prefix avoids clashing with Leaflet's globals in `:root`.
 
-// `math.div` rather than `/`: division with the slash operator is deprecated, and
-// a deprecation raised from a project file is a build error here.
+// Slash division is deprecated, and deprecations fail the build here.
 @use "sass:math";
 
-
-// -----------------------------------------------------------------------------
-// Primitives - palette
-//
-// Five ramps. `slate` carries the page, the cards, the rules and the navigation;
-// `teal` is the brand and every create action; `amber`, `green` and `red` are
-// feedback. Nothing else is a colour in this product.
-// -----------------------------------------------------------------------------
+// Primitives
 
 $dt-slate-0:                  #ffffff;   // Pure white. Use via surface-card.
 $dt-slate-50:                 #f2f4f7;   // Tinted near-white. Use via surface-page.
 $dt-slate-100:                #e6eaef;   // Light grey. Use via surface-sunken and status-pending-bg.
 $dt-slate-200:                #d2d9e0;   // Hairline grey. Use via border.
-// The one step the design system states on the semantic rather than the primitive tier
-// (`nav-ink: #c3ccd6`). Named here so the semantic layer stays free of literals
-// and so the ramp reads in order; it sits exactly between 200 and 400.
 $dt-slate-300:                #c3ccd6;   // Dimmed white. Use via nav-ink.
 $dt-slate-400:                #7d8997;   // Mid grey. Use via border-control.
 $dt-slate-500:                #56626f;   // Muted text grey. Use via ink-muted.
@@ -74,24 +36,11 @@ $dt-red-50:                   #fbe8e6;   // Red tint. Use via danger-subtle.
 $dt-red-600:                  #b3302a;   // Red. Use via action-destructive and danger.
 $dt-red-700:                  #8f231e;   // Dark red. Use via action-destructive-hover and danger-text.
 
-// Alpha primitives. Only the scrim and the three elevations need transparency: a
-// backdrop sits over unknown content and a shadow over an unknown surface, so
-// neither can be a solid colour. All four are the deepest ink at an opacity.
+// The deepest ink at an opacity.
 $dt-alpha-scrim:              rgba(21, 29, 38, .55);
 $dt-alpha-shadow-soft:        rgba(21, 29, 38, .08);
 $dt-alpha-shadow-medium:      rgba(21, 29, 38, .12);
 $dt-alpha-shadow-strong:      rgba(21, 29, 38, .24);
-
-
-// -----------------------------------------------------------------------------
-// Primitives - type
-//
-// System fonts only: no webfont means no network dependency for type, so
-// the interface renders identically offline and on first paint.
-//
-// The size and leading steps carry no meaning on their own. Nine composite styles
-// below assemble them, and a component names a style - never a step.
-// -----------------------------------------------------------------------------
 
 $dt-family-sans:              system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
 $dt-family-mono:              ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -115,19 +64,7 @@ $dt-font-weight-400:          400;
 $dt-font-weight-600:          600;
 $dt-font-weight-700:          700;
 
-
-// -----------------------------------------------------------------------------
-// Primitives - space, radius, border, shadow, size, depth
-//
-// These six scales have no second tier: the design publishes `space-4` and
-// `radius-md` themselves, so the name a component says is the name declared here.
-// -----------------------------------------------------------------------------
-
-// A six-step scale - 4, 8, 12, 16, 24, 32 - stated in rem rather than in the px
-// the design writes, for two reasons: Bootstrap multiplies and adds these to its
-// own rem figures, and `20px + 1rem` is a compile error rather than a length; and
-// a scale in rem follows a reader who has enlarged their browser's text. At the
-// 16px root every value below is exactly the figure the design system names.
+// In rem, not px: Bootstrap does arithmetic with its own rem values, and mixing units fails to compile.
 $dt-space-1:                  0.25rem;       // Icon-to-text gap, badge padding. Bootstrap spacer 1.
 $dt-space-2:                  0.5rem;       // Table cell padding, gap between buttons. Bootstrap spacer 2.
 $dt-space-3:                  0.75rem;      // Field to field gap, dialog footer gap. Bootstrap spacer 3.
@@ -157,9 +94,7 @@ $dt-dialog-wide:              60rem;     // Max width of a dialog with two map c
 $dt-dialog-padding:           $dt-space-3;  // A dialog's inset on every side: head, body and actions alike.
 $dt-content-narrow:           62.5rem;   // Max width of a screen of cards rather than a table: the profile.
 $dt-map-height:               13.75rem;     // Map height in pickers and proof view.
-// At or above: sidebar, side-by-side columns. Below: collapsed nav, stacked
-// layouts. Reference for media queries; CSS custom properties cannot be used
-// inside @media, so a stylesheet repeats the figure as `640.98px`.
+// Custom properties cannot be used in @media, so stylesheets repeat this as `640.98px`.
 $dt-breakpoint-phone:         641px;
 
 $dt-z-sticky:                 20;        // Sticky table header.
@@ -167,28 +102,20 @@ $dt-z-nav:                    1030;      // Navigation shell. Bootstrap $zindex-
 $dt-z-dialog:                 1055;      // Dialog and backdrop. Bootstrap $zindex-modal.
 $dt-z-dock:                   1090;      // Connection-lost dock and reconnect modal, above everything.
 
+// Semantics
 
-// -----------------------------------------------------------------------------
-// Semantics - the layer components consume
-// -----------------------------------------------------------------------------
-
-// Surfaces. One light theme: tinted page, white cards, dark navigation.
 $dt-surface-page:             $dt-slate-50;   // Page background behind cards. Bootstrap $body-bg.
 $dt-surface-card:             $dt-slate-0;    // Cards, dialogs, table body, inputs. Bootstrap $card-bg, $input-bg.
 $dt-surface-sunken:           $dt-slate-100;  // Striped table rows, map placeholder, disabled inputs. Bootstrap $table-striped-bg.
 $dt-surface-hover:            $dt-teal-50;    // Table row hover and roster hover. Bootstrap $table-hover-bg.
 
-// Borders. Two, and the difference is whether you can operate the thing: a
-// hairline is decoration, a control's edge has to be findable.
 $dt-border:                   $dt-slate-200;  // Hairlines: card edges, table rules, dividers. Decorative only, never the only edge of a control. Bootstrap $border-color.
 $dt-border-control:           $dt-slate-400;  // Edge of inputs, selects, signature pad, secondary buttons. 3.5:1 on surface-card. Bootstrap $input-border-color.
 
-// Text.
 $dt-ink:                      $dt-slate-900;  // Body text on surface-page, surface-card, surface-sunken, surface-hover. Bootstrap $body-color.
 $dt-ink-muted:                $dt-slate-500;  // Hints, meta lines, timestamps, table empty state. On surface-card, surface-page, surface-sunken. Bootstrap $secondary-color.
 $dt-ink-inverse:              $dt-slate-0;    // Text on nav-bg, action-* fills, brand fills and chat-own.
 
-// The brand, and the navigation it lives in.
 $dt-brand:                    $dt-teal-600;   // Logo mark, active nav marker, links. Links on surface-card and surface-page. Bootstrap $primary.
 $dt-nav-bg:                   $dt-slate-900;  // Navigation shell background. Bootstrap navbar dark background.
 $dt-nav-ink:                  $dt-slate-300;  // Inactive nav link text on nav-bg.
@@ -197,8 +124,6 @@ $dt-nav-divider:              $dt-slate-700;  // Rule above the nav footer. Deco
 $dt-nav-control-border:       $dt-slate-400;  // Edge of the language switcher on nav-bg. 5:1 on nav-bg.
 $dt-nav-active-bg:            $dt-teal-700;   // Current destination fill in the nav, under ink-inverse text.
 
-// Actions: create is teal, edit is slate, destructive is red. A
-// component asks for the *action*, never for the colour.
 $dt-action-create:            $dt-teal-600;   // Create buttons. ink-inverse on it. Bootstrap $primary / .btn-primary.
 $dt-action-create-hover:      $dt-teal-700;   // Create button hover and active.
 $dt-action-edit:              $dt-slate-700;  // Edit buttons. ink-inverse on it. Bootstrap $secondary / .btn-secondary.
@@ -206,8 +131,6 @@ $dt-action-edit-hover:        $dt-slate-800;  // Edit button hover and active.
 $dt-action-destructive:       $dt-red-600;    // Delete buttons and the confirm button of a confirmation dialog. ink-inverse on it. Bootstrap $danger / .btn-danger.
 $dt-action-destructive-hover: $dt-red-700;    // Destructive button hover and active.
 
-// Feedback. Three, and no `info`: the colour vocabulary has no informational state,
-// so the palette declares no hue for one.
 $dt-success:                  $dt-green-600;  // Success fill and icon. ink-inverse on it. Bootstrap $success.
 $dt-success-subtle:           $dt-green-50;   // Success banner and badge background, under success-text.
 $dt-success-text:             $dt-green-700;  // Success text on success-subtle and surface-card.
@@ -219,8 +142,6 @@ $dt-danger:                   $dt-red-600;    // Danger icon, field error text o
 $dt-danger-subtle:            $dt-red-50;     // Failure banner and Failed badge background, under danger-text.
 $dt-danger-text:              $dt-red-700;    // Failure text on danger-subtle and surface-card.
 
-// Delivery status. A pair per status, because a label is a fill and a text colour
-// that have to be chosen together; the shape that goes with each is in _theme.scss.
 $dt-status-pending-bg:        $dt-slate-100;      // Pending status label background.
 $dt-status-pending-text:      $dt-slate-700;      // Pending status label text on status-pending-bg.
 $dt-status-transit-bg:        $dt-teal-50;        // In Transit status label background.
@@ -230,15 +151,11 @@ $dt-status-delivered-text:    $dt-success-text;   // Delivered status label text
 $dt-status-failed-bg:         $dt-danger-subtle;  // Failed status label background.
 $dt-status-failed-text:       $dt-danger-text;    // Failed status label text on status-failed-bg.
 
-// Driver ratings. Deliberately separate from the feedback colours even where the
-// hue coincides: a rating is a judgement, not a notice, and the two are free to
-// diverge later without a find-and-replace.
 $dt-rating-favourable:        $dt-success-text;   // Rating 4.0 and above. Text and stars on surface-card.
 $dt-rating-neutral:           $dt-warning-text;   // Rating 3.0 to 3.9. Text and stars on surface-card.
 $dt-rating-unfavourable:      $dt-danger-text;    // Rating below 3.0. Text and stars on surface-card.
 $dt-rating-unrated:           $dt-ink-muted;      // A driver with no reviews. Text and dashed outline on surface-card. Not a verdict colour.
 
-// Focus, overlays and the two surfaces that are neither a card nor the page.
 $dt-focus-ring:               $dt-teal-700;   // 2px solid focus outline on surface-card, surface-page and surface-sunken, with a 2px surface-card gap.
 $dt-focus-ring-on-dark:       $dt-amber-300;  // 2px solid focus outline on nav-bg and on the connection dock.
 $dt-chat-own-bg:              $dt-teal-600;   // Bubble of the message the viewer sent. ink-inverse on it.
@@ -246,23 +163,15 @@ $dt-chat-other-bg:            $dt-slate-0;    // Bubble of a received message, w
 $dt-signature-ink:            $dt-slate-900;  // Stroke colour drawn on the signature pad.
 $dt-backdrop:                 $dt-alpha-scrim;// Dialog backdrop over the page. Bootstrap $modal-backdrop-bg with opacity baked in.
 
-// Type families, by the job rather than by the stack.
 $dt-font-sans:                $dt-family-sans;  // All UI text.
 $dt-font-mono:                $dt-family-mono;  // Plates, licence numbers and IDs.
 
-// The nine composite type styles.
-//
-// Each is published as three custom properties rather than one `font` shorthand,
-// because a scoped `.razor.css` is compiled apart from this file and can only
-// reach the token layer through custom properties - and the design-token rule forbids it a
-// literal `font-size`. `_theme.scss` also emits a `.dt-type-*` utility per style
-// for the common case of wearing one whole.
+// Separate properties, not a `font` shorthand: scoped `.razor.css` can only reach tokens through
+// custom properties.
 $dt-display-font-size:        $dt-font-size-32;   // Landing page headline only.
 $dt-display-line-height:      $dt-line-height-40;
 $dt-display-font-weight:      $dt-font-weight-700;
-// Large type set at the font's default tracking reads loose on every face that is not
-// optically sized for display - which is every system face outside Apple's. Tightened
-// a little at the top of the ramp only; the text sizes keep the face's own spacing.
+// Display sizes only: system faces other than Apple's read loose at large sizes.
 $dt-display-letter-spacing:   -0.02em;
 
 $dt-h1-font-size:             $dt-font-size-22;   // Screen title, one per screen.
@@ -298,32 +207,14 @@ $dt-code-font-size:           $dt-font-size-12;   // Plate numbers, licence numb
 $dt-code-line-height:         $dt-line-height-16;
 $dt-code-font-weight:         $dt-font-weight-400;
 
-// A text field's size on a phone. iOS Safari zooms the page into any field whose text
-// is smaller than 16px when it takes focus, and does not zoom back out - so below the
-// phone breakpoint a field is set at 16px, and the page stays where the user left it.
+// iOS Safari zooms into focused fields under 16px and never zooms back out.
 $dt-control-font-size-phone:  $dt-font-size-16;
 
-
-// -----------------------------------------------------------------------------
-// The published semantic surface
-//
-// `_theme.scss` walks this map to emit `--dt-*` custom properties. A semantic
-// token that is not in the map does not exist at runtime, so the map - not the
-// variable list above it - is the contract components code against.
-//
-// The scales are published alongside the roles, because a `.razor.css` reaching
-// for `space-4` or `z-dialog` has the same problem a component reaching for
-// `ink` has: it cannot see Sass. A token with no consumer yet is published all
-// the same - a create colour nothing has reached for is still the palette's
-// answer for when something does.
-// -----------------------------------------------------------------------------
-
-// How far the dialog's close button reaches past the row it sits in. Its hit area is a full touch
-// target, taller than the title's line, so it hands the difference back as negative margin and the
-// head stays as tall as the title. Used on the top and the inline end alike, which keeps the button
-// equally inset from both edges. Derived, so it follows the tokens it is made of.
+// Negative margin that lets the touch-target-sized close button overhang without making the dialog
+// head taller than the title line.
 $dt-dialog-dismiss-overhang:  math.div($dt-h2-line-height - $dt-touch-target, 2);
 
+// `_theme.scss` emits each entry as a `--dt-*` custom property; tokens absent here don't exist at runtime.
 $dt-tokens: (
     "surface-page":             $dt-surface-page,
     "surface-card":             $dt-surface-card,
@@ -456,52 +347,23 @@ $dt-tokens: (
     "z-dock":                   $dt-z-dock,
 );
 
+// Bootstrap-shaped values, kept here because the bridge may hold only bare token references. They sit
+// after the map on purpose: tests treat everything between the divider and the map as published.
 
-// =============================================================================
-// Bridge-shaped values
-//
-// Everything below is a token in a shape Bootstrap's own variables want, and it
-// lives here for one reason: the design-token gate reads *every* `$variable:` declaration in
-// `_bootstrap-bridge.scss` as a visual one, so the bridge may contain nothing but
-// bare token references. A Sass map, an arithmetic expression or a quoted key
-// written there reads as a literal and fails the gate - correctly, because that
-// is also how a raw hex would get in.
-//
-// Declared after `$dt-tokens` on purpose. `DesignTokenTests` reads the semantic
-// tier as "everything between the Semantics divider and the map", so a variable
-// placed here is not held to being published as a custom property - which is
-// right: none of these is something a component can name.
-// =============================================================================
-
-// Bootstrap wants `$line-height-base` unitless: it multiplies it by font sizes in
-// several places, and `20px * 1em` is an error rather than a leading. The ratio is
-// derived from the two tokens so the body style stays the single source of it.
+// Unitless, because Bootstrap multiplies it by font sizes.
 $dt-line-height-base:         math.div($dt-line-height-20, $dt-font-size-14);
 $dt-line-height-heading:      math.div($dt-line-height-30, $dt-font-size-22);
 
-// The vertical padding that puts a button and a field on `control-height` exactly:
-// 36px less the 20px line box and the two 1px borders, halved. Not derived,
-// because the height is in rem and the border in device pixels and Sass will not
-// subtract one from the other - and not a seventh spacing step either, because it
-// is not a gap anyone chooses. It is whatever `control-height` implies.
+// (36px control height - 20px line box - 2 x 1px border) / 2. Not derived: Sass cannot subtract px from rem.
 $dt-control-padding-y:        0.4375rem;  // 7px
 
-// Bootstrap multiplies `$modal-backdrop-bg` by `$modal-backdrop-opacity`. The
-// `backdrop` token already carries its own alpha, so the multiply is turned off
-// rather than left to darken the scrim a second time.
+// The backdrop token already carries its alpha; don't let Bootstrap multiply it again.
 $dt-backdrop-opacity:         1;
 
-// Bootstrap fades a disabled button to `$btn-disabled-opacity`. The theme gives it a face of its
-// own - sunken surface, muted ink - and a fade on top would take that ink under its contrast floor.
+// The theme styles disabled buttons itself; fading them too would break the ink's contrast.
 $dt-btn-disabled-opacity:     1;
 
-// The five theme colours, and only five. `$info`, `$light` and `$dark` are gone
-// from the map (the colour vocabulary has no informational action, and `bg-light` / `bg-dark`
-// have no consumer), which is what stops `.btn-info`, `.text-bg-info`, `--bs-info`
-// and their light/dark siblings from being generated at all. The three Sass
-// variables themselves stay assigned in the bridge, so the `.table-*` variants
-// Bootstrap derives from them stay on the palette rather than falling back to
-// stock cyan.
+// No info/light/dark, so Bootstrap generates no `.btn-info`, `--bs-info` and so on.
 $dt-theme-colors: (
     "primary":   $dt-action-create,
     "secondary": $dt-action-edit,
@@ -510,9 +372,7 @@ $dt-theme-colors: (
     "danger":    $dt-action-destructive,
 );
 
-// Bootstrap derives `$spacers` from `$spacer` by multiplying it, which produces
-// 12px and 48px where this scale says 12px and 32px. Stated in full so the `.p-*`
-// and `.m-*` utilities land on the six steps and nowhere between them.
+// Stated in full: Bootstrap's multiplied spacers would not match this scale.
 $dt-spacers: (
     0: 0,
     1: $dt-space-1,
@@ -523,8 +383,7 @@ $dt-spacers: (
     6: $dt-space-6,
 );
 
-// One breakpoint matters in this design - the phone - and it is `sm`. The rest
-// keep Bootstrap's own figures so the grid still has a ladder above it.
+// Only `sm` (the phone) is ours; the rest are Bootstrap's own.
 $dt-grid-breakpoints: (
     xs: 0,
     sm: $dt-breakpoint-phone,

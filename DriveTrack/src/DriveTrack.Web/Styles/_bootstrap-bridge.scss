@@ -1,61 +1,11 @@
-// =============================================================================
-// Bootstrap 5.3.3 <- design tokens.
-//
-// Bootstrap stays the substrate and is *themed*, not overridden: every
-// variable below is assigned before `@import "bootstrap/bootstrap"`, so the
-// `!default` in Bootstrap's own `_variables.scss` never fires and the framework
-// derives its whole cascade - `.btn`, `.card`, `.table`, `--bs-*` custom
-// properties, the utility API - from the token layer.
-//
-// That is why this file exists at all. Overriding compiled Bootstrap CSS after
-// the fact leaves two sources of truth and a specificity war; assigning the
-// variables leaves one.
-//
-// Only *semantic* tokens appear here, and nothing but a token reference: the
-// design-token gate reads every `$variable:` declaration in this file as a visual one, so a bare
-// `0.875rem` fails the gate exactly as a bare `#0c6f62` would. Anything that
-// needs a map or a sum is assembled in `_tokens.scss` and named here.
-// =============================================================================
+// Bootstrap 5.3.3 themed from design tokens. Assigned before the Bootstrap import so its
+// `!default`s never fire. Token references only: the design-token gate treats every `$variable:`
+// here as visual, so a bare value fails it. Maps and sums are built in `_tokens.scss`.
 
-
-// -----------------------------------------------------------------------------
-// One light theme
-//
-// `$enable-dark-mode: false` drops Bootstrap's `[data-bs-theme="dark"]` custom
-// property block and every component's dark colour-mode variant. There is no
-// theme switch and no `prefers-color-scheme` query in the shipped stylesheet.
-// -----------------------------------------------------------------------------
 $enable-dark-mode:            false;
 
-
-// -----------------------------------------------------------------------------
-// Theme colours
-//
-// Five, not eight. `$theme-colors` is stated in full rather than left to
-// Bootstrap's derivation, so the three dropped names generate no variant of their
-// own: no `.btn-info`, no `.btn-outline-light`, no `.text-bg-dark`, no `.bg-info`,
-// and no `--bs-info:` / `--bs-light:` / `--bs-dark:` in `:root`.
-//
-// What it does not remove - read off the compiled bundle rather than assumed - is
-// anything Bootstrap builds from a *different* map. `.table-info`, `.table-light`
-// and `.table-dark` come from `$table-variants`; `.bg-light-subtle` and
-// `--bs-info-bg-subtle` come from the `$theme-colors-*-subtle` maps, which name
-// the eight keys literally. Those still ship. They are harmless rather than
-// correct: they are built from the Sass variables assigned below, so they are
-// still on the palette, and `No_component_uses_the_info_variant` refuses any
-// component that reaches for one.
-//
-// `info` goes because the colour vocabulary is create / edit / destructive with
-// success / warning / danger for feedback. There is no informational action in
-// this product, so the palette declares no hue for one, and inventing a sixth
-// would be design nobody asked for. `light` and `dark` go because the
-// page tint and the navigation surface are reached by name, and a sweep found no
-// `.bg-light` or `.bg-dark` anywhere in the component tree.
-//
-// The three Sass variables stay assigned below all the same: Bootstrap builds
-// `$table-variants` out of them rather than out of the map, so leaving them
-// unassigned would not remove `.table-info` - it would repaint it in stock cyan.
-// -----------------------------------------------------------------------------
+// `$theme-colors` drops info/light/dark, but the three variables stay assigned: `$table-variants`
+// is built from them, and unassigned they would repaint `.table-info` in stock cyan.
 $primary:                     $dt-action-create;
 $secondary:                   $dt-action-edit;
 $success:                     $dt-success;
@@ -67,39 +17,16 @@ $dark:                        $dt-nav-bg;
 
 $theme-colors:                $dt-theme-colors;
 
-// Which of the two inks Bootstrap lays over a generated fill. Left stock these
-// are `$body-color` and `$white`, which are Bootstrap's neutrals rather than
-// ours; named here, `.btn-primary` and `.text-bg-success` pick between the two
-// colours the palette actually has.
 $color-contrast-dark:         $dt-ink;
 $color-contrast-light:        $dt-ink-inverse;
 
-
-// -----------------------------------------------------------------------------
-// Body and links
-// -----------------------------------------------------------------------------
 $body-bg:                     $dt-surface-page;
 $body-color:                  $dt-ink;
-// `--bs-secondary-color` is the one Bootstrap custom property the app reads back
-// (the floating-label placeholder in `_theme.scss`), so the muted ink has to be
-// what it carries.
+// `_theme.scss` reads `--bs-secondary-color` back for the floating-label placeholder.
 $body-secondary-color:        $dt-ink-muted;
 $link-color:                  $dt-brand;
 $link-hover-color:            $dt-action-create-hover;
 
-
-// -----------------------------------------------------------------------------
-// Type
-//
-// `$font-family-base` is assigned the stack directly rather than left at
-// Bootstrap's `var(--bs-font-sans-serif)` indirection, so `--bs-body-font-family`
-// carries the token value where it can be read.
-//
-// The sizes are the composite styles, not a parallel scale: `body` is the base,
-// `small` is what Bootstrap calls `sm`, and `h2` is what it calls `lg`. Bootstrap
-// derives `.fs-*`, `.btn-lg` and `.btn-sm` from these, which is what keeps the
-// framework's type on the nine styles rather than running a tenth beside them.
-// -----------------------------------------------------------------------------
 $font-family-sans-serif:      $dt-font-sans;
 $font-family-base:            $dt-font-sans;
 $font-family-monospace:       $dt-font-mono;
@@ -117,9 +44,7 @@ $line-height-base:            $dt-line-height-base;
 $headings-line-height:        $dt-line-height-heading;
 $headings-font-weight:        $dt-h1-font-weight;
 
-// Bootstrap's `$h1-font-size` is `$font-size-base * 2.5`, which on a 14px base is
-// 35px - a headline the design does not have. The scale has four heading styles,
-// so h4 to h6 repeat the smallest rather than inventing three more.
+// The scale has four heading styles, so h4 to h6 repeat h3.
 $h1-font-size:                $dt-h1-font-size;
 $h2-font-size:                $dt-h2-font-size;
 $h3-font-size:                $dt-h3-font-size;
@@ -130,32 +55,13 @@ $h6-font-size:                $dt-h3-font-size;
 $code-font-size:              $dt-code-font-size;
 $code-color:                  $dt-ink;
 
-
-// -----------------------------------------------------------------------------
-// Spacing
-//
-// Bootstrap builds `$spacers` - and every `.p-*` / `.m-*` utility - by
-// multiplying `$spacer`, which produces 48px where this scale's sixth step is
-// 32px. The map is therefore stated, so a utility class can only land on one of
-// the six steps.
-// -----------------------------------------------------------------------------
+// Stated as a map: Bootstrap's multiplied `$spacers` would not land on the token steps.
 $spacer:                      $dt-space-4;
 $spacers:                     $dt-spacers;
 
-
-// -----------------------------------------------------------------------------
-// Breakpoints
-//
-// One breakpoint carries this design: the phone. Bootstrap's `sm` is 576px and
-// the shell switches between a sidebar and a top bar at 641px, so `sm` is moved
-// onto the token and the responsive utilities agree with the layout.
-// -----------------------------------------------------------------------------
+// `sm` moved to the shell's 641px sidebar/top-bar switch.
 $grid-breakpoints:            $dt-grid-breakpoints;
 
-
-// -----------------------------------------------------------------------------
-// Borders, radii and focus
-// -----------------------------------------------------------------------------
 $border-width:                $dt-border-width;
 $border-color:                $dt-border;
 $border-color-translucent:    $dt-border;
@@ -167,32 +73,16 @@ $border-radius-xl:            $dt-radius-lg;
 $border-radius-xxl:           $dt-radius-lg;
 $border-radius-pill:          $dt-radius-pill;
 
-// A solid ring rather than Bootstrap's translucent glow. `_theme.scss` turns the
-// box-shadow off and draws the design's 2px outline instead; these two are
-// assigned all the same, because `$focus-ring-color` also feeds the `.focus-ring`
-// utility and the nav-link focus shadow.
+// Still needed although `_theme.scss` replaces the glow: they feed `.focus-ring` and nav-link focus.
 $focus-ring-width:            $dt-border-width-focus;
 $focus-ring-color:            $dt-focus-ring;
 
-
-// -----------------------------------------------------------------------------
-// Elevation
-// -----------------------------------------------------------------------------
 $box-shadow:                  $dt-shadow-raised;
 $box-shadow-sm:               $dt-shadow-card;
 $box-shadow-lg:               $dt-shadow-dialog;
 $box-shadow-inset:            inset $dt-shadow-card;
 
-
-// -----------------------------------------------------------------------------
-// Controls
-//
-// `$input-btn-padding-y` is the height `control-height` implies once the line box
-// and the two borders are taken out of it, so a button and a field come out the
-// same height as each other and as the token says. `$input-height` is stated as
-// well because Bootstrap otherwise recomputes it from the same parts and would
-// round differently.
-// -----------------------------------------------------------------------------
+// `$input-height` is stated because Bootstrap would recompute and round it differently.
 $input-btn-padding-y:         $dt-control-padding-y;
 $input-btn-padding-y-sm:      $dt-space-1;
 $input-btn-padding-x:         $dt-space-3;
@@ -216,14 +106,7 @@ $input-border-radius-lg:      $dt-radius-sm;
 $input-border-color:          $dt-border-control;
 $input-color:                 $dt-ink;
 
-
-// -----------------------------------------------------------------------------
-// Cards
-//
-// White cards on the tinted page background are the whole visual premise of the
-// theme, so `$card-bg` must be stated: Bootstrap's default is `var(--bs-body-bg)`,
-// which would make a card invisible against the page.
-// -----------------------------------------------------------------------------
+// Surfaces below default to `var(--bs-body-bg)`, the tinted page, and would render flat against it.
 $card-bg:                     $dt-surface-card;
 $card-cap-bg:                 $dt-surface-card;
 $card-border-color:           $dt-border;
@@ -233,15 +116,6 @@ $card-spacer-x:               $dt-space-4;
 $card-spacer-y:               $dt-space-4;
 $card-box-shadow:             $dt-shadow-card;
 
-
-// -----------------------------------------------------------------------------
-// Every other raised surface
-//
-// Bootstrap defaults each of these to `var(--bs-body-bg)`, which is the *page*. On a
-// theme where the page is tinted and cards are white, that renders every panel in the
-// framework - modal, dropdown, popover, offcanvas, list group, accordion - flat against
-// the background it is supposed to sit above.
-// -----------------------------------------------------------------------------
 $modal-content-bg:            $dt-surface-card;
 $dropdown-bg:                 $dt-surface-card;
 $popover-bg:                  $dt-surface-card;
@@ -249,13 +123,6 @@ $offcanvas-bg-color:          $dt-surface-card;
 $list-group-bg:               $dt-surface-card;
 $accordion-bg:                $dt-surface-card;
 
-
-// -----------------------------------------------------------------------------
-// Dialogs
-//
-// Two widths, because the design has two dialogs: a form, and the one that shows
-// two map columns side by side.
-// -----------------------------------------------------------------------------
 $modal-inner-padding:         $dt-space-5;
 $modal-content-border-radius: $dt-radius-lg;
 $modal-content-box-shadow-xs: $dt-shadow-dialog;
@@ -263,27 +130,12 @@ $modal-content-box-shadow-sm-up: $dt-shadow-dialog;
 $modal-md:                    $dt-dialog-narrow;
 $modal-lg:                    $dt-dialog-wide;
 $modal-xl:                    $dt-dialog-wide;
-// The backdrop token already carries its opacity, so Bootstrap's second multiply
-// is turned off rather than left to darken it twice.
+// The backdrop token already carries its opacity; don't let Bootstrap darken it twice.
 $modal-backdrop-bg:           $dt-backdrop;
 $modal-backdrop-opacity:      $dt-backdrop-opacity;
 
-
-// -----------------------------------------------------------------------------
-// Form controls and pagination
-//
-// The same `var(--bs-body-bg)` default as the surfaces above, and for a CRUD app the
-// one that shows on every screen: a field left at the page tint reads as a grey box on
-// a white card rather than as somewhere to type. `$input-bg` is the only one that has
-// to be said - Bootstrap chains `$input-focus-bg`, `$form-check-input-bg` and
-// `$form-select-bg` off it - and these assignments precede the import, so the chain
-// picks the token up.
-//
-// The disabled and addon steps are separate because Bootstrap defaults them to its own
-// neutral ramp (`--bs-secondary-bg`, `--bs-tertiary-bg`), which the token layer does
-// not own. Left stock, an enabled field and a disabled one differ by about two percent
-// of lightness - the state is invisible rather than merely subtle.
-// -----------------------------------------------------------------------------
+// Bootstrap chains the focus, check and select backgrounds off `$input-bg`. Disabled and addon
+// steps are set because Bootstrap's own neutrals make the disabled state nearly invisible.
 $input-bg:                    $dt-surface-card;
 $input-disabled-bg:           $dt-surface-sunken;
 $input-group-addon-bg:        $dt-surface-sunken;
@@ -297,47 +149,25 @@ $pagination-bg:               $dt-surface-card;
 $pagination-hover-bg:         $dt-surface-hover;
 $pagination-disabled-bg:      $dt-surface-sunken;
 
-
-// -----------------------------------------------------------------------------
-// Tables
-//
-// `$table-bg` has to be stated for the same reason: left at the page tint it would be
-// the same colour as the stripe below it, and `.table-striped` would show no stripe.
-// -----------------------------------------------------------------------------
+// `$table-bg` must differ from the page tint or `.table-striped` shows no stripe.
 $table-color:                 $dt-ink;
 $table-bg:                    $dt-surface-card;
 $table-striped-bg:            $dt-surface-page;
 $table-hover-bg:              $dt-surface-hover;
 $table-border-color:          $dt-border;
 
-// Middle, not Bootstrap's `top`. A row is as tall as the tallest thing in it, and
-// on every table in this product that is the actions cell - a button is taller
-// than a line of text. Top-aligned, the values then sit on the row's first line
-// while the buttons beside them are centred, and the row reads as two rows that
-// failed to line up. Set on the framework's own variable rather than as a rule of
-// ours, so the value and the rule that applies it stay in one place.
+// Middle so text lines up with the taller action buttons in the same row.
 $table-cell-vertical-align:   middle;
 $table-cell-padding-y:        $dt-space-2;
 $table-cell-padding-x:        $dt-space-2;
 $table-cell-padding-y-sm:     $dt-space-1;
 $table-cell-padding-x-sm:     $dt-space-1;
 
-
-// -----------------------------------------------------------------------------
-// Badges
-// -----------------------------------------------------------------------------
 $badge-font-size:             $dt-small-font-size;
 $badge-font-weight:           $dt-label-font-weight;
 $badge-padding-y:             $dt-space-1;
 $badge-padding-x:             $dt-space-2;
 $badge-border-radius:         $dt-radius-sm;
 
-
-// -----------------------------------------------------------------------------
-// Depth
-//
-// Bootstrap's own ladder already agrees with the tokens; assigning it is what
-// stops the two drifting apart the next time either moves.
-// -----------------------------------------------------------------------------
 $zindex-fixed:                $dt-z-nav;
 $zindex-modal:                $dt-z-dialog;

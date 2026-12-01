@@ -1,55 +1,21 @@
-// =============================================================================
-// The runtime face of the token layer, plus the app-level rules that sit on top
-// of Bootstrap.
-//
-// Three jobs, in this order:
-//
-//   1. Publish every semantic token as a `--dt-*` custom property. Component
-//      stylesheets are scoped CSS compiled separately from this file, so they
-//      cannot see Sass variables - custom properties are the only channel
-//      through which a `.razor.css` can reach the token layer.
-//   2. Restate the handful of app-wide rules the Blazor scaffold shipped as
-//      literals, now expressed in tokens.
-//   3. Carry the vocabulary that is the same fact on more than one screen: the
-//      nine type styles, the status label, the rating band, the badge, and the
-//      four small utilities everything reaches for.
-//
-// Anything Bootstrap already derives from the bridge - button colours, link
-// colours, card chrome - is deliberately absent: a rule here that restated a
-// Bootstrap-derived value would be a second source of truth.
-// =============================================================================
+// Publishes the tokens as `--dt-*` custom properties (scoped `.razor.css` cannot see Sass) and holds
+// app-wide rules. Anything Bootstrap already derives from the bridge is deliberately absent.
 
-// `meta.inspect` rather than the global `inspect()`: the global built-ins are
-// deprecated, and a deprecation from a project file is a build error here.
+// The global inspect() is deprecated, and deprecations fail the build here.
 @use "sass:meta";
 
-
-// -----------------------------------------------------------------------------
-// Semantic tokens as custom properties
-//
-// Driven by the map rather than written out by hand, so a token added in
-// `_tokens.scss` cannot be forgotten here. `inspect()` is required: without it
-// Sass drops the quotes inside the font stack, and `"Segoe UI"` becomes an
-// invalid two-word family name.
-// -----------------------------------------------------------------------------
+// `meta.inspect` keeps the quotes in font stacks, or "Segoe UI" becomes two family names.
 :root {
     @each $name, $value in $dt-tokens {
         --dt-#{$name}: #{meta.inspect($value)};
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// App-level rules
-// -----------------------------------------------------------------------------
-
-// Reboot already sets the body font from `--bs-body-font-family`; stating it on
-// `html` too keeps form controls and anything outside `<body>` on the same stack.
+// On html too, so form controls and anything outside body use the same stack.
 html {
     font-family: var(--dt-font-sans);
 }
 
-// The tinted page background that white cards sit on.
 body {
     background-color: var(--dt-surface-page);
     color: var(--dt-ink);
@@ -60,42 +26,22 @@ h1:focus {
     outline: none;
 }
 
-
-// -----------------------------------------------------------------------------
-// Focus ring
-//
-// One ring, and it is an outline rather than a shadow. The design states it as a
-// 2px solid `focus-ring` with a 2px gap, and an outline is the only form of that
-// which follows the element's own shape and is never clipped by an ancestor's
-// `overflow: hidden` - which a table's scroll box and a dialog panel both have.
-//
-// Bootstrap's own ring is a translucent box-shadow derived from `$primary`, so
-// the two would otherwise both be drawn. It is turned off here rather than in the
-// bridge because `$focus-ring-color` still feeds the `.focus-ring` utility.
-//
-// The selector set is wider than Bootstrap's `:focus-visible` styling on purpose: a `.btn` that
-// takes focus from a click is styled by the framework only on `:focus-visible`, and the ring is
-// the one piece of chrome that must not depend on how the control was reached.
-// -----------------------------------------------------------------------------
+// One focus ring: an outline rather than Bootstrap's box-shadow, so it follows the element's shape
+// and is never clipped by overflow: hidden. Also on :focus, so it shows however focus arrived.
 .btn:focus,
 .btn:focus-visible,
 .btn:active:focus,
 .form-control:focus,
 .form-select:focus,
 .form-check-input:focus,
-// The overdue filter is a native checkbox rather than the framework's restyled one - the tick is
-// painted with `accent-color`, and an `appearance: none` control has no tick left to paint - so it
-// answers to none of the selectors above and would draw the browser's ring beside nine controls
-// drawing the token's.
+// A native checkbox (painted with accent-color), which none of the selectors above match.
 .dt-check input:focus {
     box-shadow: none;
     outline: var(--dt-border-width-focus) solid var(--dt-focus-ring);
     outline-offset: var(--dt-border-width-focus);
 }
 
-// Inside an input group the gap has nowhere to go: the controls sit flush, so a ring drawn
-// outside one runs across its neighbour and past the group's edge. There the ring is drawn
-// inset instead, over the control's own border, so it traces exactly the shape that has focus.
+// Inset inside input groups, where an outer ring would run across the neighbouring control.
 .input-group > .form-control:focus,
 .input-group > .form-select:focus,
 .input-group > .btn:focus,
@@ -103,22 +49,13 @@ h1:focus {
     outline-offset: calc(-1 * var(--dt-border-width-focus));
 }
 
-// Press feedback. Every action here is a round trip to the server, and until it
-// answers the page has nothing to show for the press - so the control answers it
-// itself, at once, by settling slightly under the finger. The transition list keeps
-// the framework's own and adds the transform, because `transition` replaces rather
-// than extends.
+// Press feedback. `transition` replaces rather than extends, so Bootstrap's list is repeated.
 .btn {
     transition: $btn-transition, transform 100ms ease-out;
 }
 
-// The plain button - `.btn-outline-secondary` in markup, the design's `dt-btn--plain`. Left to the
-// framework it is an outline in the edit hue that fills solid edit on hover, which put a second
-// edit-coloured button beside every real Edit and turned Cancel dark under the pointer. The design
-// has a neutral one: a card-coloured face, ink text and the control edge, sunk one step on hover
-// and press rather than filled. Restated on the framework's own variables, so its hover, active
-// and focus machinery - the ring above included - is untouched; only the paint changes. Before
-// the `hover: none` block below, which must still win on a touch screen.
+// A neutral plain button instead of Bootstrap's edit-hued outline. Must precede the `hover: none`
+// block below, which has to win on touch screens.
 .btn-outline-secondary {
     --bs-btn-color: var(--dt-ink);
     --bs-btn-bg: var(--dt-surface-card);
@@ -131,12 +68,8 @@ h1:focus {
     --bs-btn-active-border-color: var(--dt-border-control);
 }
 
-// Disabled, one face for every variant. The framework's disabled button is the enabled one at 65%
-// opacity, which on a filled create or destructive button is still unmistakably that colour - a
-// pale call to action that does nothing when pressed. The design greys it out instead: the sunken
-// surface, muted ink and the hairline edge, at full opacity (the bridge turns the framework's fade
-// off) so the muted ink keeps its contrast.
-// `fieldset:disabled` too, because the framework disables a whole form's buttons that way.
+// One greyed-out disabled face for every variant instead of Bootstrap's 65% fade (the bridge turns
+// the fade off). fieldset:disabled is how Bootstrap disables a whole form.
 .btn:disabled,
 .btn.disabled,
 fieldset:disabled .btn {
@@ -146,20 +79,15 @@ fieldset:disabled .btn {
     cursor: not-allowed;
 }
 
-// The framework also sets `pointer-events: none` on a disabled button, which is what would keep
-// the cursor above from ever being drawn - the pointer falls through to whatever is underneath.
-// A real `disabled` button cannot be pressed whatever its pointer events, so they come back for
-// those two forms; a link wearing `.disabled`, or sitting in a disabled fieldset, keeps the
-// framework's `none`, because for an anchor that is the only thing stopping the click.
+// Restore pointer events so the not-allowed cursor shows; disabled links keep `none`, which is
+// what blocks their click.
 .btn:disabled,
 fieldset:disabled button.btn {
     pointer-events: auto;
 }
 
-// The framework's `.btn:hover` fills from `--bs-btn-hover-*`, and on a touch screen a
-// tapped button stays in `:hover` until the next tap lands elsewhere - so the hover
-// fill is pointed back at the resting one where there is no hovering pointer. After
-// the framework's variant classes in source order, so this wins at equal specificity.
+// Touch screens leave a tapped button in :hover, so point the hover fill back at the resting one.
+// Must follow Bootstrap's variant classes to win at equal specificity.
 @media (hover: none) {
     .btn {
         --bs-btn-hover-bg: var(--bs-btn-bg);
@@ -189,18 +117,8 @@ fieldset:disabled button.btn {
     }
 }
 
-// The same ring, on the one surface where it cannot be seen.
-//
-// `focus-ring` is teal-700, which holds comfortably against a white card and reaches about
-// 2.1:1 against `nav-bg` - under the 3:1 a non-text indicator has to clear. So the navigation's
-// focusable controls (the destination links, the language select and the toggler) take
-// `focus-ring-on-dark`, which the palette declares for exactly this and which holds at 7:1.
-//
-// The navigation itself is the anchor, because it is the element that paints `nav-bg`: the rule is
-// scoped to the ground rather than to the controls, so anything focusable later put on
-// that surface inherits the right ring without being named here. The descendant form is what makes
-// that true - `:focus-visible` on any child - and the three named controls follow it for browsers
-// that give a clicked control `:focus` and never `:focus-visible`.
+// focus-ring is only ~2.1:1 on nav-bg (under 3:1), so the nav uses focus-ring-on-dark. The named
+// controls cover browsers that give clicked controls :focus but never :focus-visible.
 .dt-nav :focus-visible,
 .dt-nav .dt-nav__link:focus,
 .dt-nav .dt-nav__me:focus,
@@ -210,25 +128,9 @@ fieldset:disabled button.btn {
     outline-offset: var(--dt-border-width-focus);
 }
 
-
-// -----------------------------------------------------------------------------
-// The shell
-//
-// NavigationShell's frame, published here rather than in the two components that
-// draw it. Blazor stamps a scoped stylesheet's rules with the scope attribute of
-// the component that owns the FILE, so a rule `MainLayout.razor.css` wrote for the
-// navigation would match nothing at all: NavMenu renders those elements and they
-// carry NavMenu's attribute, not the layout's. The shell is one frame drawn by two
-// components, so its vocabulary is app-level for the same reason the status labels
-// are - and for the stronger one that a scoped copy apiece is two answers to how
-// wide the navigation is.
-//
-// Desktop first, mirroring the design's own stylesheet: the sidebar is the base
-// case and the phone bar is the exception, because the exception is the shorter of
-// the two to state. The breakpoint is derived from the token rather than written
-// out - a media query cannot read a custom property, but Sass can subtract, so the
-// figure the palette publishes stays the only copy of it.
-// -----------------------------------------------------------------------------
+// The shell lives here, not in scoped CSS: NavMenu renders the nav elements, so MainLayout's scoped
+// rules would never match them. Media queries cannot read custom properties, so the breakpoint is
+// derived in Sass.
 
 $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
 
@@ -236,24 +138,18 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     display: grid;
     grid-template-columns: var(--dt-nav-width) 1fr;
     min-height: 100vh;
-    // The viewport a phone actually shows, with the browser's own chrome taken off. Declared after
-    // the `vh` line rather than instead of it, so a browser that does not know the unit keeps the
-    // older answer instead of no answer.
+    // After the vh line so browsers without dvh keep a fallback.
     min-height: 100dvh;
 }
 
 .dt-main {
-    // Without this a wide table inside a screen widens the shell instead of
-    // scrolling inside it.
+    // Lets wide tables scroll inside instead of widening the shell.
     min-width: 0;
     padding: var(--dt-space-6);
     background-color: var(--dt-surface-page);
 }
 
-// The dark navigation surface, flat rather than the scaffold's purple gradient. It
-// scrolls inside itself rather than with the page: an administrator has ten
-// destinations and a foot below them, and a sticky column that cannot scroll is a
-// column whose last link is unreachable on a short screen.
+// Scrolls inside itself so the last link stays reachable on short screens.
 .dt-nav {
     display: flex;
     flex-direction: column;
@@ -268,20 +164,11 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-nav-ink);
 }
 
-// The mark and the wordmark are one lock-up, so the brand is a flex row
-// rather than a glyph that happens to sit before some text - a baseline-aligned
-// glyph drifts as the wordmark's size changes, and that size is a token that is
-// free to move.
 .dt-nav__brand {
     display: flex;
     align-items: center;
-    // `space-1` leading, not `space-2`, and the arithmetic is the point: the tile
-    // adds a `space-1` of its own, so the glyph inside it lands on `nav` + 1 + 1,
-    // which is the same `1.25rem` as a link's `nav` + 2 with no tile around it.
-    // What lines up with the column of glyphs below is therefore the glyph in the
-    // mark rather than the tile around it - against a row of icons the tint reads
-    // as a backdrop and the glyph as the start of the line, and matching the tile
-    // instead left the logo a quarter-step right of everything under it.
+    // space-1 because the mark tile adds its own space-1, which lines the glyph up with the link
+    // icons below.
     padding: var(--dt-space-2);
     padding-inline-start: var(--dt-space-1);
     margin-bottom: var(--dt-space-2);
@@ -293,9 +180,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     text-decoration: none;
 }
 
-// The mark is a tinted tile rather than a box with a size: the glyph inside it is
-// `icon-size`, which is stated relative to the text beside it, so padding is the
-// only figure the tile needs and the whole lock-up scales with the wordmark.
 .dt-nav__mark {
     display: inline-flex;
     align-items: center;
@@ -307,8 +191,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-ink-inverse);
 }
 
-// Every glyph in the product carries an end margin, because that margin is the gap
-// in an icon-and-text pair. Inside the mark there is no text for it to be beside.
 .dt-nav__links,
 .dt-nav__foot {
     display: flex;
@@ -316,9 +198,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     gap: var(--dt-space-1);
 }
 
-// What pins the foot to the bottom. A client has four destinations and an
-// administrator ten, and without this the account actions would sit under the last
-// link and land somewhere different on every role's screen.
 .dt-nav__spacer {
     flex: 1;
 }
@@ -328,9 +207,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     padding-top: var(--dt-space-3);
 }
 
-// Who the caller is, at the top of the foot: an initials avatar beside the name and
-// the role, the whole block a link to their profile. The name is cut with an ellipsis rather than wrapped, so a long one
-// cannot push the foot's controls down the column.
 .dt-nav__me {
     display: flex;
     align-items: center;
@@ -341,13 +217,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     text-decoration: none;
 }
 
-// The block is the link to the caller's own profile, so it answers the pointer. It
-// is not filled on the profile screen itself: it is who the caller is, not a place
-// in the list, and `aria-current` alone says which screen they are on.
-//
-// Behind `(hover: hover)` because a touch screen has no pointer resting anywhere: a tap
-// leaves the element in `:hover` until the next tap lands elsewhere, so the fill would
-// stay painted on whatever was last touched.
+// Pointer devices only: on touch screens :hover sticks after a tap.
 @media (hover: hover) {
     .dt-nav__me:hover {
         background-color: var(--dt-nav-hover-bg);
@@ -391,9 +261,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     line-height: var(--dt-small-line-height);
 }
 
-// One row under the name: the account actions take the room, the language select
-// sits at the end at its own width. The actions are smaller than a destination -
-// they are not places to go - and come back up to the touch floor on a phone.
 .dt-nav__foot-row {
     display: flex;
     align-items: center;
@@ -407,10 +274,8 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     line-height: var(--dt-label-line-height);
 }
 
-// The account actions, stacked, taking the room the select leaves. The sign-out
-// control is a form post rather than a handler - a Blazor Server component cannot
-// end a cookie session - so its form is a layout element that lets its button fill
-// the group the way an anchor would.
+// Sign-out is a form post (a Blazor Server component cannot end a cookie session), so the form must
+// act as a flex layout element.
 .dt-nav__account {
     display: flex;
     flex-direction: column;
@@ -422,18 +287,12 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     display: flex;
 }
 
-// One row shape for every destination and every account action, whether it is
-// rendered as an anchor or as the submit button of a posting form.
 .dt-nav__link {
     display: flex;
     align-items: center;
-    // `space-1`, not the design's `space-2`: the icon already carries a `space-1` end margin of
-    // its own (Icon.razor.css), and the two together are the design's gap between glyph and word.
+    // space-1, not space-2: the icon carries its own space-1 end margin (Icon.razor.css).
     gap: var(--dt-space-1);
     width: 100%;
-    // `touch-target` rather than a figure of its own: below the breakpoint these
-    // links are the whole of the menu, and the floor the design puts under a target
-    // on a phone is the same floor here.
     min-height: var(--dt-touch-target);
     padding: var(--dt-space-2);
     border: 0;
@@ -449,7 +308,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     cursor: pointer;
 }
 
-// Pointer devices only, for the reason `.dt-nav__me:hover` gives.
 @media (hover: hover) {
     .dt-nav__link:hover {
         background-color: var(--dt-nav-hover-bg);
@@ -457,21 +315,15 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-// The current destination, painted off the attribute a screen reader is told about
-// rather than off a class beside it: the ARIA state and the fill are then one fact
-// rather than two that can disagree.
+// Painted from aria-current so the ARIA state and the fill cannot disagree.
 .dt-nav__link[aria-current] {
     background-color: var(--dt-nav-active-bg);
     color: var(--dt-ink-inverse);
     font-weight: var(--dt-label-font-weight);
 }
 
-// The control that reveals the menu below the breakpoint, and the `<details>` it is
-// the `<summary>` of. The whole disclosure is absent above the breakpoint, where the
-// sidebar is always open and there is nothing to reveal - which is also what keeps
-// the user agent's own closed-`<details>` machinery out of the desktop layout
-// entirely. The links and the foot are the disclosure's siblings, not its children,
-// for exactly that reason.
+// Hidden above the breakpoint. Links and foot are the disclosure's siblings, not children, so the
+// closed <details> never affects the desktop sidebar.
 .dt-nav__disclosure {
     display: none;
 }
@@ -492,9 +344,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     line-height: var(--dt-label-line-height);
     font-weight: var(--dt-label-font-weight);
     cursor: pointer;
-    // A summary is a list item by default and draws a disclosure triangle beside its
-    // content. The glyph is `IconName.Menu`, from the one icon set, so the marker is
-    // taken off in both of the ways browsers offer.
+    // Removes the summary's disclosure triangle (both browser mechanisms).
     list-style: none;
 }
 
@@ -502,9 +352,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     display: none;
 }
 
-// The language switcher: the Select component on the dark navigation. A native
-// <select> with the user agent's arrow taken off and one drawn in its place from two
-// gradients in the nav ink, so it matches the surface it sits on in every browser.
+// A native select with the UA arrow replaced by two gradients.
 .dt-lang {
     flex: none;
 }
@@ -532,21 +380,16 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     cursor: pointer;
 }
 
-// The open list is drawn by the operating system on a light ground, so its options
-// take the card's colours rather than inheriting the nav's light-on-dark ink.
+// The OS draws the open list on a light ground.
 .dt-lang__select option {
     background-color: var(--dt-surface-card);
     color: var(--dt-ink);
 }
 
-// Below the breakpoint the frame is one column and the navigation is a bar across
-// the top of it: the brand, and a button that reveals the rest.
 @media (max-width: $dt-breakpoint-phone-max) {
     .dt-shell {
         grid-template-columns: 1fr;
-        // The bar takes the height it needs and the screen takes the rest. Without the
-        // second row stated, the grid's two implicit rows share a short viewport between
-        // them and the dark navigation absorbs half of it.
+        // Without the explicit 1fr row the nav takes half of a short viewport.
         grid-template-rows: auto 1fr;
     }
 
@@ -574,9 +417,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         display: none;
     }
 
-    // The reveal. `[open]` is the browser's own state, written by the user agent when
-    // the summary is pressed, so this needs neither a circuit nor a script and reads
-    // the same on a statically rendered page as on an interactive one.
+    // `[open]` is native <details> state, so this needs no circuit or script.
     .dt-nav__disclosure[open] ~ .dt-nav__links,
     .dt-nav__disclosure[open] ~ .dt-nav__foot {
         display: flex;
@@ -587,16 +428,12 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         padding: var(--dt-space-4);
     }
 
-    // The foot's smaller controls come back up to the touch floor on a phone, where
-    // the open menu is the whole screen and a thumb is what presses them.
     .dt-nav__foot-row .dt-nav__link,
     .dt-lang__select {
         min-height: var(--dt-touch-target);
     }
 
-    // iOS Safari zooms into any field set smaller than 16px when it takes focus, and leaves the
-    // page zoomed. Every field - the framework's and the language switcher - is set at the
-    // control size the palette declares for a phone, so focusing one moves nothing.
+    // iOS Safari zooms into fields under 16px on focus and stays zoomed.
     .form-control,
     .form-select,
     .dt-lang__select {
@@ -604,10 +441,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// Validation
-// -----------------------------------------------------------------------------
 .valid.modified:not([type="checkbox"]) {
     outline: var(--dt-border-width) solid var(--dt-success);
 }
@@ -616,17 +449,9 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     outline: var(--dt-border-width-focus) solid var(--dt-danger);
 }
 
-// A refused field. Refusals come back from the server and are drawn by DtFieldError beside the
-// control they are about, so the control never receives Blazor's `.invalid`; the wrapper holding
-// both is what knows. The edge is drawn inset over the control's own border, so it neither shifts
-// the layout nor runs past an input group; focused, it steps out to the focus ring's gap and
-// stays red, so the reader can still see which box they are fixing - except inside an input group,
-// where it stays inset for the reason the focus ring does.
-//
-// The `.valid.modified` lines are not redundant. Blazor's own validation can pass a value the server
-// then refuses (a weight that is a fine number but too heavy for the driver's vehicle), and its
-// green `.valid.modified` outline outranks a bare class pair - so the refused state says so at that
-// specificity too, or the box reads as accepted directly above the sentence refusing it.
+// Server refusals (DtFieldError) never set Blazor's `.invalid`, so the wrapper draws the edge, inset;
+// focused, it steps out to the ring gap. The `.valid.modified` selectors outrank Blazor's green
+// outline when the client accepted a value the server refused.
 :has(> .dt-field-error) > :is(.form-control, .form-select),
 :has(> .dt-field-error) > :is(.form-control, .form-select).valid.modified,
 :has(> .dt-field-error) > .input-group > .form-control,
@@ -652,20 +477,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     border-color: var(--dt-border-control);
 }
 
-
-// -----------------------------------------------------------------------------
-// Error boundary
-//
-// The scaffold rendered its own English sentence here through `content:` and
-// carried a base64 warning icon inside the `background` shorthand. Both are gone:
-// an untranslatable literal in a stylesheet is exactly the untranslated-text leak
-// `UserFacingTextTests` guards against in markup, and the icon was a literal
-// visual value with no token to own it. What is left takes the same shape as the
-// circuit-failure bar in MainLayout: a tinted surface carrying body text, with the
-// hue in the border. A saturated fill would have forced light-on-red text, and any
-// text the boundary needs comes from the component that raises it - which cannot
-// know what colour it will land on.
-// -----------------------------------------------------------------------------
+// No `content:` text or inline icon: they would be untranslatable or untokened literals.
 .blazor-error-boundary {
     background-color: var(--dt-danger-subtle);
     color: var(--dt-danger-text);
@@ -674,14 +486,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     padding: var(--dt-space-4) var(--dt-space-5);
 }
 
-
-// -----------------------------------------------------------------------------
-// Floating labels
-//
-// Kept from the scaffold: it swaps the placeholder's alignment so a right-to-left
-// truncation does not hide the start of the hint. `--bs-secondary-color` is a
-// Bootstrap-derived value, so it is referenced rather than restated.
-// -----------------------------------------------------------------------------
+// From the scaffold: keeps RTL truncation from hiding the start of the hint.
 .form-floating > .form-control-plaintext::placeholder,
 .form-floating > .form-control::placeholder {
     color: var(--bs-secondary-color);
@@ -693,19 +498,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     text-align: start;
 }
 
-
-// -----------------------------------------------------------------------------
-// The nine type styles
-//
-// Each style is three custom properties and one utility class. Three rather than
-// one shorthand, because a component often wants the size without the weight -
-// and because `font:` resets half a dozen properties a caller never asked about.
-//
-// The class is namespaced `dt-type-*` rather than spelled `.h1` or `.dt-table`:
-// the design system already uses `dt-table`, `dt-label` and `dt-card__title` as
-// *component* class names, and a type utility sharing one of those names would be
-// two rules fighting over one selector the first time a component is built.
-// -----------------------------------------------------------------------------
+// Type utilities are namespaced `dt-type-*` to avoid clashing with component classes like `dt-table`.
 .dt-type-display {
     font-family: var(--dt-font-sans);
     font-size: var(--dt-display-font-size);
@@ -764,10 +557,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     font-weight: var(--dt-small-font-weight);
 }
 
-// Plates, licence numbers and IDs: strings a reader compares character by
-// character, which a proportional font makes harder than it needs to be. One
-// class for the one idea - a second name for it is two places to change the
-// day the mono face does.
 .dt-type-code {
     font-family: var(--dt-font-mono);
     font-size: var(--dt-code-font-size);
@@ -775,42 +564,16 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     font-weight: var(--dt-code-font-weight);
 }
 
-
-// -----------------------------------------------------------------------------
-// Status labels
-//
-// The rules are app-level rather than scoped because the same four
-// statuses are read on the dispatch board, a driver's own list, the timeline
-// and the proof view, and a scoped copy per screen is where two start disagreeing.
-//
-// The shape is not decoration. The green and the red are not colour-blind safe on
-// hue alone, so they differ by shape and word as well: each status carries a `::before` glyph as well as a fill: hollow circle for
-// Pending, triangle for In Transit, filled circle for Delivered, cross for Failed,
-// square for Finished. Drawn in CSS rather than as a character, so it inherits the
-// label's own colour and needs no font that has the glyph.
-//
-// `clip-path` and the box's `em` size are geometry, which is why they are literal:
-// a shape that did not scale with the label's text would drift the first time the
-// type scale moved.
-// -----------------------------------------------------------------------------
+// Status labels carry a ::before shape as well as a colour, because the green and red are not
+// colour-blind safe. The em sizes and clip-paths are geometry, so literal by design.
 .dt-status {
     display: inline-flex;
     align-items: center;
     gap: var(--dt-space-1);
     padding: var(--dt-space-1) var(--dt-space-2);
     border-radius: var(--dt-radius-sm);
-    // An edge in the label's own hue, which the design system does not state and the fills
-    // require: `status-transit-bg` and `surface-hover` are both `teal-50`, so an In Transit
-    // label on a hovered row would otherwise be a word floating on its own background with
-    // no boundary. A border fixes it for every status on every surface rather than nudging
-    // one value out of the way of one other, and it survives a palette change.
-    //
-    // `currentColor` rather than a token: the border is the text's colour at every status, so
-    // the four pairs stay the only place a status names a value. The design-token rule allows
-    // the keyword for exactly this.
-    //
-    // The Badge stays borderless, so the two vocabularies still never look alike - Badge's
-    // README makes that a rule, and a bordered square beside a bare pill keeps it true.
+    // currentColor border: status-transit-bg equals surface-hover, so a label would vanish on a
+    // hovered row. Badges stay borderless so the two never look alike.
     border: var(--dt-border-width) solid currentColor;
     font-size: var(--dt-small-font-size);
     line-height: var(--dt-small-line-height);
@@ -818,8 +581,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     white-space: nowrap;
 }
 
-// The default shape is the square, which is Finished's; every other status
-// reshapes it below.
+// The default square is Finished's shape.
 .dt-status::before {
     content: "";
     flex: none;
@@ -835,8 +597,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-status-pending-text);
 }
 
-// Hollow: an outline drawn by the box's own border, so the ring follows the text
-// colour without a second token.
 .dt-status--pending::before {
     background-color: transparent;
     border: var(--dt-border-width-focus) solid currentColor;
@@ -873,8 +633,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     );
 }
 
-// Shift state. Two members, so the two shapes only have to differ from each
-// other: Running is a filled circle, Finished keeps the base square.
 .dt-status--running {
     background-color: var(--dt-success-subtle);
     color: var(--dt-success-text);
@@ -884,11 +642,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     border-radius: 50%;
 }
 
-// Forced colours (Windows High Contrast) replace every background with the system
-// canvas, and the markers above are painted as backgrounds - so each would vanish and
-// leave the label's shape, the one cue that is not colour, missing. The marker opts
-// out of the override and paints in the system text colour; the pending ring, which
-// is a border on a transparent box, takes it as its border instead.
+// Forced colours drop backgrounds, which would erase the shape markers; opt them out.
 @media (forced-colors: active) {
     .dt-status::before {
         forced-color-adjust: none;
@@ -901,19 +655,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// Ratings
-//
-// App-level for the same reason as the status labels: two screens render the same
-// judgement. The reviews screen shows a single verdict, and the driver roster
-// shows the average derived from many. A scoped rule would have been the same four
-// colours written twice, and the second copy is where a divergence starts.
-//
-// The class carries no threshold. Which band a number falls in is RatingScale's
-// answer in Domain, because "four and above is good" is a product rule - this only
-// says what each band looks like once something else has decided.
-// -----------------------------------------------------------------------------
+// Ratings only colour a band; RatingScale in Domain decides which band a number falls in.
 .dt-rating {
     font-weight: var(--dt-label-font-weight);
 }
@@ -930,9 +672,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-rating-unfavourable);
 }
 
-// A driver nobody has reviewed. Muted rather than any of the three above - the
-// absence of a verdict is not a verdict, and colouring it would make it one - and
-// dashed rather than solid, so the state is legible without relying on the hue.
+// No reviews is not a verdict: muted and dashed rather than coloured.
 .dt-rating--unrated {
     color: var(--dt-rating-unrated);
     border: var(--dt-border-width) dashed var(--dt-rating-unrated);
@@ -941,13 +681,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     font-weight: var(--dt-body-font-weight);
 }
 
-
-// -----------------------------------------------------------------------------
-// Badges
-//
-// A small marker for a fact beside a value. Pills with no border, so they can
-// never be mistaken for a StatusLabel, which keeps square corners.
-// -----------------------------------------------------------------------------
+// Badges are borderless pills so they never look like status labels.
 .dt-badge {
     display: inline-flex;
     align-items: center;
@@ -958,35 +692,21 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-ink);
     font-size: var(--dt-small-font-size);
     line-height: var(--dt-small-line-height);
-    // The label weight on the small size: a badge is two or three words read at a glance beside
-    // a value, and at body weight the word sank into its own tint.
     font-weight: var(--dt-label-font-weight);
     white-space: nowrap;
 }
 
-// One step darker than the warning tint, so the pill still reads on a striped row
-// and on the page behind it.
 .dt-badge--overdue {
     background-color: var(--dt-overdue-bg);
     color: var(--dt-warning-text);
 }
 
-// Every role wears the same badge. Roles are not ranked, and a colour per role
-// would rank them.
+// One badge for every role: a colour per role would rank them.
 .dt-badge--role {
     color: var(--dt-ink-muted);
 }
 
-
-// -----------------------------------------------------------------------------
-// Cards
-//
-// App-level rather than scoped to DtCard, because the card surface is no longer
-// that component's alone: the dispatch board's filter panel is a <form> wearing
-// the same chrome, and a scoped rule cannot reach an element another component
-// renders. One definition, two consumers - the alternative was DtCard's copy and
-// a second one beside it that would drift the first time either moved.
-// -----------------------------------------------------------------------------
+// App-level: the dispatch filter <form> also wears card chrome, which scoped CSS cannot reach.
 .dt-card {
     background-color: var(--dt-surface-card);
     border: var(--dt-border-width) solid var(--dt-border);
@@ -994,28 +714,11 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     box-shadow: var(--dt-shadow-card);
 }
 
-// The head is separated by a hairline rather than by a tint: a filled header bar
-// is the first step towards a card that is also a banner, and the design keeps
-// the two apart.
-// The card's head, laid out the way the page head above it is: the title takes
-// whatever space is left and the actions sit together at the trailing edge.
-//
-// Not `justify-content: space-between`, which is what this was. `Actions`
-// renders its buttons as direct children of this element, so space-between is
-// only right for a head with exactly two of them - a title and one action. The
-// profile card offers three, which made four children, and the row dealt them
-// across the full width with a gap between each: an edit button stranded beside
-// the title and the other two adrift. One action or none hid it on every other
-// card in the product.
-//
-// `flex: 1 1 auto` on the title instead, which is how `.dt-page-head h1` does
-// the same job three sections above. One mechanism for both heads.
+// The title flexes rather than using space-between, which breaks with more than one action.
 .dt-card__head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    // Tighter than the body below it, as the design draws it: the head is one line of title and
-    // buttons, and `space-4` all round made it a band as tall as the content it introduces.
     gap: var(--dt-space-3);
     padding: var(--dt-space-3) var(--dt-space-4);
     border-bottom: var(--dt-border-width) solid var(--dt-border);
@@ -1026,9 +729,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin: 0;
 }
 
-// The actions as one group at the trailing edge, however many there are. A row by
-// default, because most cards offer one; a card with several can turn this into a
-// column without reaching into the head.
 .dt-card__actions {
     display: flex;
     flex-wrap: wrap;
@@ -1039,39 +739,14 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     padding: var(--dt-space-4);
 }
 
-
-// -----------------------------------------------------------------------------
-// Paired fields
-//
-// Two controls read as one question - a driver and a client, the two bounds of a
-// delivery window - sitting side by side inside a dialog and stacking when the
-// panel is too narrow for both. `auto-fit` rather than a breakpoint: the pair
-// stacks when the panel runs out of room, which on a wide dialog is a different
-// width from the one the phone breakpoint names.
-// -----------------------------------------------------------------------------
+// auto-fit, not a breakpoint: paired fields stack when the dialog runs out of room.
 .dt-cols {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: var(--dt-space-4);
 }
 
-
-// -----------------------------------------------------------------------------
-// The filter panel
-//
-// A card whose body is the form itself, so the ten controls are one bounded
-// object on the page rather than three loose rows of inputs floating on the
-// tinted background. The card supplies the surface; these three rules supply the
-// arrangement the design draws - six text boxes across the top, and a row of the
-// narrower controls under them ending in the one action that clears them all.
-//
-// The grid is `auto-fit` rather than the design's literal `repeat(6, ...)`: six
-// columns is a desktop answer, and the same declaration gives two on a tablet and
-// one on a phone without a breakpoint of its own. The floor in the `minmax` is what
-// decides when it drops a column - a track narrower than that is a box too narrow to
-// read a Ukrainian label above - and the `1fr` ceiling is what shares the rest out
-// evenly rather than letting the longest label claim it.
-// -----------------------------------------------------------------------------
+// auto-fit rather than six fixed columns; the minmax floor keeps Ukrainian labels readable.
 .dt-filters {
     display: flex;
     flex-direction: column;
@@ -1085,9 +760,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     gap: var(--dt-space-3);
 }
 
-// The narrower controls, aligned on their boxes rather than on their labels: the
-// check has no label above it, so aligning on the top edge would leave it
-// floating a line higher than everything it sits beside.
+// Aligned on box bottoms: the checkbox has no label above it.
 .dt-filters-row {
     display: flex;
     flex-wrap: wrap;
@@ -1095,22 +768,11 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     gap: var(--dt-space-3);
 }
 
-// A field in that row takes a share of the width rather than all of it, and wraps
-// to its own line before it gets too narrow to read.
 .dt-filters-field {
     flex: 1 1 10rem;
     min-width: 0;
 }
 
-
-// -----------------------------------------------------------------------------
-// The check control
-//
-// A checkbox and its own word on one line, sized to the control row it sits in so
-// the box lines up with the inputs beside it rather than with their labels. The
-// tick takes the create colour because it is the one thing on the row that turns
-// something on.
-// -----------------------------------------------------------------------------
 .dt-check {
     display: inline-flex;
     align-items: center;
@@ -1129,20 +791,9 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     accent-color: var(--dt-action-create);
 }
 
+// App-level: these menus are rendered by several components, which scoped CSS cannot reach.
 
-// -----------------------------------------------------------------------------
-// The white header's menus
-//
-// The language menu and the landing page's account menu, as the design draws them.
-// App-level because DtLanguageMenu renders the first for two different headers and
-// Home renders the second, and a scoped rule cannot reach an element another
-// component rendered. The `dt-landing-` names stayed when these moved here: the
-// language menu is the same object wherever it is drawn.
-// -----------------------------------------------------------------------------
-
-// Borderless: the text and its glyphs on the header's own ground, sunk one step
-// under the pointer. No flex gap: the glyph's own end margin is the icon-to-text
-// spacing, as everywhere else.
+// No flex gap: the glyph's own end margin is the icon-to-text spacing.
 .dt-landing-menu-button {
     display: inline-flex;
     align-items: center;
@@ -1165,15 +816,12 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-// The muted ink, so the word is what is read first. After the word rather than
-// before it, so it carries its own leading space instead of a gap.
 .dt-landing-chevron {
     display: inline-flex;
     margin-inline-start: var(--dt-space-1);
     color: var(--dt-ink-muted);
 }
 
-// The anchors the two menus hang from, where the browser can anchor a popover at all.
 .dt-landing-menu-button--language {
     anchor-name: --landing-language;
 }
@@ -1186,11 +834,8 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     anchor-name: --landing-phone;
 }
 
-// The landing page's phone header is one row - the brand, the language and a menu button -
-// so the person's own menu button leaves it (its two items are in the phone's menu) and the
-// phone's appears: the glyph alone at the touch target's size, drawn larger than a label's.
-// Above the phone breakpoint everything in that menu is in the header itself, so it is not
-// drawn. The glyph's rule names the header so it outweighs Icon's own scoped size.
+// On phones the account button gives way to a single menu button. Naming the header in the glyph
+// rule outweighs Icon's scoped size.
 .dt-landing-menu-button--phone {
     display: none;
 }
@@ -1214,8 +859,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-// The open menu: a card-faced panel raised over the page. The popover's own UA face -
-// its system colours, its solid border and its padding - is replaced wholesale.
+// Replaces the popover's UA face entirely.
 .dt-landing-menu {
     min-width: 10rem;
     padding: var(--dt-space-1);
@@ -1226,10 +870,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-ink);
 }
 
-// Under its button, right edges aligned, where anchor positioning exists. Behind
-// `@supports` because a browser without it would drop `anchor()` and keep
-// `inset: auto`, stranding the menu wherever the top layer happens to put it; without
-// the block it keeps the platform's own placement, centred on the screen.
+// Behind @supports: without anchor positioning, `inset: auto` would strand the menu.
 @supports (anchor-name: --landing-language) {
     .dt-landing-menu {
         inset: auto;
@@ -1281,20 +922,14 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-// The product's ring on the header's own controls, rather than the browser's default.
 .dt-landing-menu-button:focus-visible,
 .dt-landing-menu-item:focus-visible {
     outline: var(--dt-border-width-focus) solid var(--dt-focus-ring);
     outline-offset: var(--dt-border-width-focus);
 }
 
-// The landing page's header lies over its hero's photograph and turns white as the page
-// scrolls, so its menu buttons take their inks from the `--landing-head-*` properties
-// HomePage.razor.css sets and animates on that header - light on the photograph, the white
-// header's own once scrolled. Keyed on the header's hook rather than on the buttons, because
-// the sign-in frame's header draws the same language button on white and must not follow.
-// The hover is a solid dark-ground step rather than the design's translucent white, which
-// the design-token rule refuses here.
+// Over the hero photo, the buttons take inks from the `--landing-head-*` properties HomePage.razor.css
+// animates. Keyed on the header so the sign-in header, on white, does not follow.
 .dt-landing-header--on-photo .dt-landing-menu-button {
     color: var(--landing-head-ink);
 }
@@ -1313,7 +948,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     outline-color: var(--landing-head-ring);
 }
 
-// The tick holds its place on every row and is drawn only beside the language being read.
+// Hidden rather than removed, so every row keeps its alignment.
 .dt-landing-menu-check {
     display: inline-flex;
     color: var(--dt-brand);
@@ -1324,16 +959,8 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     visibility: visible;
 }
 
-
-// -----------------------------------------------------------------------------
-// The sign-in and register panel
-//
-// One card on the page tint, holding the screen's title, its subtitle, the form and
-// the way to the other form. Here rather than scoped, because two screens share it
-// and scoped CSS cannot be shared - and because the card's body is DtCard's, the
-// <form> EditForm's and the boxes InputText's, none of which carry a screen's scope
-// attribute. Each screen's width is its own stylesheet's.
-// -----------------------------------------------------------------------------
+// App-level: shared by two screens, and its elements are rendered by DtCard, EditForm and InputText,
+// which scoped CSS cannot reach.
 .dt-auth-panel {
     width: 100%;
 }
@@ -1350,7 +977,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin: var(--dt-space-1) 0 0;
 }
 
-// The refusal stands between the subtitle and the form, on the form's own gap.
 .dt-auth-panel .alert {
     margin: var(--dt-space-5) 0 0;
 }
@@ -1362,16 +988,14 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin-top: var(--dt-space-5);
 }
 
-// Every control here is `touch-target` tall at every width, as the design draws it:
-// these two screens are the ones most often met on a phone.
+// Touch-target height at every width: these screens are mostly met on phones.
 .dt-auth-panel .form-control,
 .dt-auth-panel .dt-check,
 .dt-auth-panel .btn {
     min-height: var(--dt-touch-target);
 }
 
-// Only as wide as its phrase: stretched by the form's column, a click in the blank
-// space beside the words would flip whether the session outlives the browser.
+// Only as wide as its label, so a click in the blank space beside it does not toggle it.
 .dt-auth-panel .dt-check {
     align-self: flex-start;
 }
@@ -1387,8 +1011,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin-top: var(--dt-space-2);
 }
 
-// First and last name side by side, stacking when there is no room. Its own grid
-// rather than `.dt-cols`: that floor is 14rem, which stacks inside this card's body.
+// Not `.dt-cols`: its 14rem floor would always stack inside this card.
 .dt-auth-panel__names {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
@@ -1400,14 +1023,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     text-align: center;
 }
 
-
-// -----------------------------------------------------------------------------
-// The page heading row
-//
-// The screen's title and the one action that opens a new record, on one line.
-// App-level because every screen with a create action has the same pair, and a
-// copy per screen is where two headings start sitting at different heights.
-// -----------------------------------------------------------------------------
 .dt-page-head {
     display: flex;
     flex-wrap: wrap;
@@ -1420,66 +1035,22 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin: 0;
 }
 
-// Below the breakpoint the heading's action is a control a thumb has to land
-// on, and a 36px one is a control a thumb misses. Stated here, beside the row
-// it floors, rather than in the collapse block below: the two switch on the
-// same edge but they are not the same fact, and a heading action is drawn by
-// screens with no table on them at all. The floor used to be six copies of
-// itself in six scoped stylesheets, which is why three page heads that draw an
-// action never got it.
 @media (max-width: $dt-breakpoint-phone-max) {
     .dt-page-head .btn {
         min-height: var(--dt-touch-target);
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// The table that becomes cards
-//
-// Below the phone breakpoint a table's rows stop being rows and become cards.
-// Ten screens want that and it is the same collapse on every one of them, so it
-// is stated once, here, as an opt-in: a screen puts `dt-table-cards` on the
-// wrapper it already has around its DtDataTable and gets the whole block.
-//
-// Opt-in rather than folded into DtDataTable, because what a row looks like
-// once it stops being a row is the screen's question and not the table's. Every
-// consumer today opts in, and they still do not agree on the answer:
-// own-deliveries puts its window and its status on one line of the card and the
-// dispatch board stacks all ten of its cells, and each states that placement in
-// its own stylesheet on top of this block. A component that collapsed
-// unconditionally would have settled that for both of them, and for whatever
-// table is written next.
-//
-// Here rather than nine times in nine scoped stylesheets, which is what this
-// replaces. Two things follow from the move. The breakpoint is written as the
-// token - this file is Sass and can read `$dt-breakpoint-phone-max`, where a
-// `.razor.css` can read neither a Sass variable nor a custom property inside a
-// media query and had to carry the resolved figure nine times. And there is no
-// `::deep` here at all: a global rule is not scoped to a component, so the
-// elements DtDataTable renders - the table, its head, its rows and its cells -
-// are reached by naming them, and the trap of writing a scoped rule for another
-// component's element stops existing for these rules.
-//
-// What each screen still owns is the name inside each cell. The head is dropped
-// down here, so something has to say what a value is; that span is written in
-// the screen's own RowTemplate, carries the screen's own class and is revealed
-// by the screen's own rule. Nothing about it is shared, and none of the 72 of
-// them is renamed by this block.
-// -----------------------------------------------------------------------------
+// Opt-in via `dt-table-cards` on the wrapper: below the phone breakpoint, table rows become cards.
+// Global, so DtDataTable's elements are reached without ::deep. Each screen reveals its own cell labels.
 @media (max-width: $dt-breakpoint-phone-max) {
-    // The head is dropped rather than hidden. A table laid out as blocks is no
-    // longer a table to a screen reader - the implicit table, row and cell roles
-    // go with the `display` they came from - so a head left in the accessibility
-    // tree would name columns that no longer exist to be announced under. What
-    // replaces it is the per-cell label each screen reveals for itself.
+    // Removed, not hidden: block-laid tables lose their table roles, so a head would name columns
+    // that no longer exist.
     .dt-table-cards thead {
         display: none;
     }
 
-    // A table laid out as blocks. Every level of it, or a `display: block` row
-    // would have its cells wrapped back into an anonymous table box and nothing
-    // would change.
+    // Every level, or anonymous table boxes would re-wrap the cells.
     .dt-table-cards table,
     .dt-table-cards tbody,
     .dt-table-cards tr,
@@ -1488,89 +1059,36 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         width: 100%;
     }
 
-    // The inner scroll goes with the table. DtDataTable caps its scroll box at
-    // 32rem so a long table cannot push the page down, which is right for a
-    // table and wrong for a stack of cards: on a 390px screen it would put a
-    // 512px scrolling region inside a scrolling page, and escaping one nested
-    // scroller is exactly what collapsing to cards is for. The page scrolls
-    // instead.
-    //
-    // `div.dt-table-scroll` rather than the bare class, and the element is doing
-    // real work: DtDataTable's own `.dt-table-scroll` compiles to
-    // `.dt-table-scroll[b-…]`, which is two class-weight selectors, and this
-    // rule has to outweigh it because the scoped bundle is linked after this
-    // stylesheet and an equal-weight rule that came first loses. The nine copies
-    // this replaces outweighed it with their `.dt-vehicles ::deep` prefix; a
-    // single wrapper class alone would tie, and the cap would survive the
-    // collapse.
+    // Release DtDataTable's height cap to avoid a nested scroller. `div.` is needed to outweigh the
+    // scoped `.dt-table-scroll[b-…]`, which loads later.
     .dt-table-cards div.dt-table-scroll {
         max-height: none;
     }
 
-    // One row, one card - and the card's padding is on its cells rather than on
-    // the row. That is what keeps the striping and the hover tint, which is what
-    // tells one card from the next: the themed framework paints both as an inset
-    // shadow on the cell (`.table > :not(caption) > * > *`), so padding on the
-    // row - or a gap between the cells - would be a frame the fill never reaches,
-    // and an odd card would show its text lines painted and its border of white
-    // space bare. With the padding on the cells the fill covers the card edge to
-    // edge, and what is left for the row is the card's own edge.
+    // Padding goes on the cells, not the row: striping and hover are inset shadows on the cell.
     .dt-table-cards tr.dt-table-row {
         border-bottom: var(--dt-border-width) solid var(--dt-border);
     }
 
-    // Every cell is a line of the card, full width, and it carries the card's
-    // padding for the reason above. The cell borders go: a card ruled between
-    // each of its own lines is several cards.
-    //
-    // And a long unbroken value breaks inside the card rather than widening it.
-    // An address, a licence plate or a provider's error string carries no space
-    // for a line to break at, so without this it pushes the cell past 390px and
-    // `.dt-table-scroll` - which still scrolls, it is only its height cap that
-    // was released above - hands the card a sideways scroller of its own.
-    // `anywhere` rather than `break-word`: it lets the intrinsic width shrink
-    // too, which is what a cell inside a grid or a flex track needs.
+    // `anywhere` rather than `break-word` also shrinks the intrinsic width, so long unbroken values
+    // cannot force a sideways scroller.
     .dt-table-cards tr.dt-table-row td {
         padding: var(--dt-space-2) var(--dt-space-3);
         border: 0;
         overflow-wrap: anywhere;
     }
 
-    // A cell with nothing in it takes no line. In a table an empty cell is a
-    // gap in a column a reader is scanning down and has to keep its place; in a
-    // card it is a band of padding with no value and no name in it, and the
-    // board's delivery note is empty on most rows.
-    //
-    // `:empty` is exact about what it matches - a single space between the tags
-    // would defeat it - so it was checked against the rendered board rather
-    // than assumed: Razor emits `<td class="dt-muted" b-…></td>` for a cell
-    // whose only content is an `@if` that did not run, with no whitespace text
-    // node inside it. The alternative was a `@if` around each of the ten cells
-    // in the markup, which is the same claim written ten times.
+    // Razor emits truly empty cells (no whitespace text node), so :empty works here.
     .dt-table-cards tr.dt-table-row td:empty {
         display: none;
     }
 
-    // The delivery window gives up its `nowrap`. `td.dt-table-window` is shared
-    // vocabulary a few lines below this block, and it is nowrapped because a
-    // range is one figure with a dash in it and must not break into two times.
-    // A column can be as wide as that needs; a card cannot, and a two-bound
-    // window across midnight is wider than 390px - so keeping it would hand the
-    // card the sideways scroller this whole block exists to escape. The two
-    // bounds read across two lines instead, which is the cost of not scrolling.
-    //
-    // Here rather than on each of the two screens that draw the column, for the
-    // reason the nowrap itself is shared: two copies of one rule are two rules
-    // waiting to drift.
+    // Release the window's nowrap: a two-bound window is wider than a phone card.
     .dt-table-cards tr.dt-table-row td.dt-table-window {
         white-space: normal;
     }
 
-    // The row's actions, which on a desktop are one nowrapped line at the
-    // trailing edge and on a card are a block of buttons a thumb has to be able
-    // to land on. Long enough a selector to take the two properties back from
-    // DtDataTable's own `.dt-table-row ::deep td.dt-table-actions`, which is
-    // written for the table shape.
+    // Long enough to override DtDataTable's `::deep td.dt-table-actions`.
     .dt-table-cards tr.dt-table-row td.dt-table-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1579,34 +1097,15 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         text-align: start;
     }
 
-    // Every control in a card is at least `touch-target` tall: a 36px control is
-    // one a thumb misses.
-    //
-    // The empty state's action as well as the rows'. DtDataTable draws the way
-    // out of an empty table - clear the filters, or create the first record -
-    // in a `tr.dt-table-empty` rather than a `tr.dt-table-row`, so the row
-    // selector alone left it at 2.25rem. It is the one control on the screen
-    // when the table has nothing in it, which makes it the worst one to miss.
+    // Includes the empty-state action, which sits in tr.dt-table-empty.
     .dt-table-cards tr.dt-table-row .btn,
     .dt-table-cards tr.dt-table-empty .btn {
         min-height: var(--dt-touch-target);
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// The pager under every table
-//
-// DtPager's bar: the range and total, rows per page, and Previous / pages /
-// Next (design system, components/Pagination). App-level rather than scoped,
-// for the reason the card collapse above is: which of its two bars is on screen
-// switches at the same breakpoint, on the same `dt-table-cards` wrapper, as the
-// rows above it - and only this file can write that breakpoint as the token.
-//
-// It closes the table's box. DtDataTable squares the scroll box's bottom
-// corners when it draws a pager, and the bar draws no top edge of its own, so
-// the scroll box's bottom border is the one line between rows and bar.
-// -----------------------------------------------------------------------------
+// The pager is global so it can switch bars at the token breakpoint with the cards. It draws no top
+// edge: the scroll box's bottom border separates rows and bar.
 .dt-pager {
     display: flex;
     flex-wrap: wrap;
@@ -1641,9 +1140,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     margin: 0;
 }
 
-// The select keeps its own width rather than the field frame's full one: it
-// holds a three-digit number, and a full-width box would push the pages onto a
-// line of their own on every desktop.
+// Auto width, or the pages wrap onto their own line on desktop.
 .dt-pager__size .form-select {
     width: auto;
 }
@@ -1664,15 +1161,12 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     gap: var(--dt-space-1);
 }
 
-// A page number is a square button at least as wide as it is tall, so 1 and 99
-// are the same target.
 .dt-pager__page {
     justify-content: center;
     min-width: var(--dt-control-height-sm);
 }
 
-// The page on screen fills with the brand colour. `aria-current` is the hook as
-// well as the fact, so the colour cannot mark a page the screen reader does not.
+// Styled from aria-current so the colour and the screen reader agree.
 .dt-pager__page[aria-current="page"],
 .dt-pager__page[aria-current="page"]:disabled {
     background-color: var(--dt-brand);
@@ -1687,8 +1181,6 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-ink-muted);
 }
 
-// The phone bar exists in the markup on every screen and is shown only below
-// the breakpoint, inside a table that has become cards.
 .dt-pager--phone {
     display: none;
 }
@@ -1698,12 +1190,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
         display: none;
     }
 
-    // Its own box under the cards rather than the foot of the table: the cards
-    // are a stack, not a box with a bottom edge to close. So it takes back the
-    // top edge and the four corners, and the scroll box above takes back the
-    // corners DtDataTable gave up for it. The element in the second selector is
-    // what outweighs the scoped `.dt-table-scroll--paged[b-…]`, for the reason
-    // the height cap's release above spells out.
+    // `div.` outweighs the scoped `.dt-table-scroll--paged[b-…]`.
     .dt-table-cards .dt-pager--phone {
         display: flex;
         flex-wrap: nowrap;
@@ -1728,14 +1215,7 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     }
 }
 
-
-// -----------------------------------------------------------------------------
-// The four utilities
-// -----------------------------------------------------------------------------
-
-// A bar standing in for a value that has not arrived. Paired with a status line
-// in the markup: a shape alone says something is loading to a sighted reader and
-// nothing at all to a screen reader.
+// Pair with a status line in markup: the shape alone says nothing to a screen reader.
 .dt-skeleton {
     display: block;
     min-height: var(--dt-body-line-height);
@@ -1765,32 +1245,18 @@ $dt-breakpoint-phone-max: $dt-breakpoint-phone - 0.02px;
     color: var(--dt-ink-muted);
 }
 
-// The delivery window's cell, on both screens that draw one. Here rather than in
-// either screen's scoped stylesheet because both draw the same column out of the
-// same requirement: `dt-table-window` is shared vocabulary, and the two copies it
-// used to have were byte for byte the same rule waiting to drift.
-//
-// A range is a single figure with a dash in it and must not be broken across two
-// lines, or the two bounds read as two separate times. A screen that stacks its
-// rows as cards releases this at its own breakpoint; a table column does not.
+// A range must not break, or its bounds read as two times. Card layouts release this.
 td.dt-table-window {
     white-space: nowrap;
 }
 
-// The overdue badge takes the line under the hours rather than sitting beside
-// them: it is a mark on the window, and a marker on the same line would compete
-// with the figures it qualifies. A block so it breaks the line, shrink-wrapped so
-// the block is only as wide as the word.
 td.dt-table-window .dt-badge {
     display: flex;
     width: fit-content;
     margin-top: var(--dt-space-1);
 }
 
-// Available to a screen reader, absent from the page. The `clip-path` form rather
-// than the older negative-margin one: a `margin: -1px` is a literal visual value
-// and the design-token rule is right to refuse it, and `inset(50%)` says the same thing without
-// pulling the element out of its own box.
+// clip-path rather than `margin: -1px`, which the design-token gate refuses.
 .dt-visually-hidden {
     position: absolute;
     width: 1px;
