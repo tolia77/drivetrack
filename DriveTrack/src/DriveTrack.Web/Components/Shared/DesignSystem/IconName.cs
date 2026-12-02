@@ -73,4 +73,7 @@ public enum IconName
     Language,
 
     Expand,
+
+    // The DriveTrack logo mark: a D with a map pin in its bowl. Drawn on the brand tile (dt-nav__mark).
+    Brand,
 }

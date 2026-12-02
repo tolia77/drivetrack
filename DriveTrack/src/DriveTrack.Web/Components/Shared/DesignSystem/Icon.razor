@@ -169,6 +169,15 @@
     {
         <path d="M6 9l6 6 6-6" />
     }
+    @if (Name == IconName.Brand)
+    {
+        @* Mirrors wwwroot/favicon.svg; the pin is solid so it survives favicon sizes. *@
+        <path d="M5 3.5h6a8.5 8.5 0 0 1 0 17H5z" />
+        <path d="M12.2 16.8s-4.2-3.4-4.2-6.7a4.2 4.2 0 0 1 8.4 0c0 3.3-4.2 6.7-4.2 6.7zM12.2 8.4a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 1 0 0-3.4z"
+              fill="currentColor"
+              fill-rule="evenodd"
+              stroke="none" />
+    }
 </svg>
 
 @code {
