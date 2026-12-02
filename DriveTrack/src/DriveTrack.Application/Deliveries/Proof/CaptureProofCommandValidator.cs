@@ -6,7 +6,7 @@ using FluentValidation;
 
 namespace DriveTrack.Application.Deliveries.Proof;
 
-// Every rule runs before anything is stored: the row commits before the bytes and the store has no delete.
+// Every rule runs before anything is stored: the row commits before the bytes, and no request path deletes.
 public sealed class CaptureProofCommandValidator : AbstractValidator<CaptureProofCommand>
 {
     public const int RecipientNameMaximumLength = 200;

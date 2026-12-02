@@ -20,6 +20,8 @@ public class PersistenceContractTests
 
     private const string PersistenceFolder = "DriveTrack.Infrastructure/Persistence/";
 
+    private const string PersistenceNamespace = "DriveTrack.Application.Abstractions.Persistence";
+
     private static readonly Type[] Abstractions =
         typeof(ApplicationAssembly).Assembly
             .GetTypes()
@@ -48,9 +50,19 @@ public class PersistenceContractTests
     }
 
     [Fact]
-    public void No_abstraction_returns_a_lazy_sequence()
+    public void No_persistence_abstraction_returns_a_lazy_sequence()
     {
-        var offenders = Abstractions
+        // Persistence only (AD-6): a lazy query would hold its unit of work open while the caller iterates.
+        // An outbound port may page lazily, as the asset store's listing does, since it holds no scope.
+        var persistence = Abstractions
+            .Where(type => type.Namespace is { } name
+                && (name == PersistenceNamespace
+                    || name.StartsWith(PersistenceNamespace + ".", StringComparison.Ordinal)))
+            .ToArray();
+
+        Assert.NotEmpty(persistence);
+
+        var offenders = persistence
             .SelectMany(type => type.GetMethods())
             .Where(method => IsAsyncEnumerable(method.ReturnType))
             .Select(method => $"{method.DeclaringType?.Name}.{method.Name}")

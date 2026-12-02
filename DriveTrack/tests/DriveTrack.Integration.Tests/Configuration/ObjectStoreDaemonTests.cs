@@ -60,6 +60,83 @@ public class ObjectStoreDaemonTests(GarageFixture garage) : IDisposable
     }
 
     [Fact]
+    public async Task A_listing_names_each_saved_object_under_the_prefix_with_a_recent_date()
+    {
+        // The key's read grant must cover ListObjectsV2, or the sweep could never see what to reclaim.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var store = Resolve(GarageFixture.Bucket);
+
+        var first = store.NewKey("image/png");
+        var second = store.NewKey("image/png");
+
+        foreach (var key in new[] { first, second })
+        {
+            using var upload = new MemoryStream(Encoding.UTF8.GetBytes("evidence"));
+
+            await store.SaveAsync(key, upload, "image/png", cancellationToken);
+        }
+
+        var listed = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+
+        await foreach (var stored in store.ListAsync("proof/", cancellationToken))
+        {
+            listed[stored.Key] = stored.LastModified;
+        }
+
+        Assert.Contains(first, listed.Keys);
+        Assert.Contains(second, listed.Keys);
+        Assert.All(listed.Keys, key => Assert.StartsWith("proof/", key, StringComparison.Ordinal));
+
+        // A date read in the wrong zone would be hours off; the node and this machine share a clock.
+        var age = TimeProvider.System.GetUtcNow() - listed[first];
+
+        Assert.True(
+            age.Duration() < TimeSpan.FromMinutes(10),
+            $"'{first}' was listed as last modified at {listed[first]:O}, {age} from now.");
+    }
+
+    [Fact]
+    public async Task A_deleted_object_is_gone_and_deleting_it_again_succeeds()
+    {
+        // The key's write grant must cover DeleteObject; the second delete pins idempotence on a real node.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var store = Resolve(GarageFixture.Bucket);
+
+        var doomed = store.NewKey("image/png");
+        var kept = store.NewKey("image/png");
+
+        foreach (var key in new[] { doomed, kept })
+        {
+            using var upload = new MemoryStream(Encoding.UTF8.GetBytes("evidence"));
+
+            await store.SaveAsync(key, upload, "image/png", cancellationToken);
+        }
+
+        await store.DeleteAsync(doomed, cancellationToken);
+
+        Assert.Null(await store.OpenAsync(doomed, cancellationToken));
+
+        await using (var survivor = await store.OpenAsync(kept, cancellationToken))
+        {
+            Assert.NotNull(survivor);
+        }
+
+        var listed = new List<string>();
+
+        await foreach (var stored in store.ListAsync("proof/", cancellationToken))
+        {
+            listed.Add(stored.Key);
+        }
+
+        Assert.DoesNotContain(doomed, listed);
+        Assert.Contains(kept, listed);
+
+        await store.DeleteAsync(doomed, cancellationToken);
+    }
+
+    [Fact]
     public async Task The_bucket_compose_declares_exists_on_the_node()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

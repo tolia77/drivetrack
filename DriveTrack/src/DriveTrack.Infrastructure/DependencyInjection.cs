@@ -177,7 +177,10 @@ public static class DependencyInjection
 
         // No endpoint means the store is deliberately off, so bucket and keys are not required.
         // With one, blanks must fail here: the SDK would otherwise fail obscurely or fall back to AWS.
-        if (!string.IsNullOrWhiteSpace(configuration[ObjectStoreOptions.ServiceUrlConfigurationKey]))
+        var configured = !string.IsNullOrWhiteSpace(
+            configuration[ObjectStoreOptions.ServiceUrlConfigurationKey]);
+
+        if (configured)
         {
             RequireValue(configuration, ObjectStoreOptions.BucketConfigurationKey, "bucket name");
             RequireValue(configuration, ObjectStoreOptions.AccessKeyConfigurationKey, "access key id");
@@ -189,6 +192,26 @@ public static class DependencyInjection
 
         // Singleton: AmazonS3Client is thread-safe and pools connections.
         services.AddSingleton<IAssetStore, GarageAssetStore>();
+
+        // With no store there is nothing to sweep, and every run would only log the same failure.
+        if (!configured)
+        {
+            return;
+        }
+
+        RequireDuration(configuration, ProofAssetSweepOptions.GraceConfigurationKey, allowZero: false);
+        RequireDuration(configuration, ProofAssetSweepOptions.IntervalConfigurationKey, allowZero: false);
+        RequireDuration(configuration, ProofAssetSweepOptions.FirstRunDelayConfigurationKey, allowZero: true);
+
+        services.Configure<ProofAssetSweepOptions>(
+            configuration.GetSection(ProofAssetSweepOptions.SectionName));
+
+        // Runs outside any request scope; the sweeper opens its own unit of work per run.
+        services.AddSingleton(provider => IProofAssetSweeper.Create(
+            provider.GetRequiredService<IUnitOfWorkFactory>(),
+            provider.GetRequiredService<IAssetStore>(),
+            provider.GetRequiredService<TimeProvider>()));
+        services.AddHostedService<ProofAssetSweepWorker>();
     }
 
     private static void AddSideEffects(IServiceCollection services, IConfiguration configuration)
@@ -284,6 +307,31 @@ public static class DependencyInjection
                 $"Configuration value '{key}' is '{value}', which is not a whole number of {unit} "
                     + $"of zero or more. Set the '{EnvironmentSpelling(key)}' environment variable "
                     + "(see .env.example) to 0 to disable pacing, or remove it to take the default.");
+        }
+    }
+
+    private static readonly TimeSpan MaximumDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
+    private static void RequireDuration(IConfiguration configuration, string key, bool allowZero)
+    {
+        var value = configuration[key];
+
+        if (value is null)
+        {
+            return;
+        }
+
+        // The ceiling is Task.Delay's: a longer wait throws inside the worker and stops the host.
+        if (!TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var parsed)
+            || parsed < TimeSpan.Zero
+            || (parsed == TimeSpan.Zero && !allowZero)
+            || parsed > MaximumDelay)
+        {
+            throw new InvalidOperationException(
+                $"Configuration value '{key}' is '{value}', which is not a "
+                    + (allowZero ? "non-negative" : "positive")
+                    + $" duration under 49 days, such as 01:00:00. Set the '{EnvironmentSpelling(key)}' "
+                    + "environment variable, or remove it to take the default.");
         }
     }
 

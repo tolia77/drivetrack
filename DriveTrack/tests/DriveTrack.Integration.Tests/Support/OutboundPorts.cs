@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DriveTrack.Application.Abstractions.Outbound;
 using DriveTrack.Application.Deliveries;
 using DriveTrack.Infrastructure.SideEffects;
@@ -125,7 +126,8 @@ internal sealed class FakeAssetStore : IAssetStore
 {
     private readonly Lock _gate = new();
     private readonly List<SavedAsset> _saved = [];
-    private readonly Dictionary<string, byte[]> _objects = new(StringComparer.Ordinal);
+    private readonly List<string> _deleted = [];
+    private readonly Dictionary<string, StoredBytes> _objects = new(StringComparer.Ordinal);
 
     // Token is recorded because the capture deliberately does not pass the request's token once the row is committed.
     internal sealed record SavedAsset(
@@ -134,11 +136,25 @@ internal sealed class FakeAssetStore : IAssetStore
         byte[] Content,
         CancellationToken Token);
 
+    private sealed record StoredBytes(byte[] Content, DateTimeOffset LastModified);
+
     public Exception? Failure { get; set; }
 
     public Exception? MintingFailure { get; set; }
 
+    public Exception? ListingFailure { get; set; }
+
+    // Lists every object whatever the prefix, as a store with a broken filter would, so a test can show
+    // the caller's own prefix check holds.
+    public bool IgnoresPrefix { get; set; }
+
+    // Refuses only matching keys, so a test can show one refused delete does not strand the rest.
+    public Func<string, bool>? DeleteRefusedFor { get; set; }
+
     public bool Empty { get; set; }
+
+    // Stamps each save's last-modified; a test that ages objects passes the same clock the sweeper reads.
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
 
     public IReadOnlyList<SavedAsset> Saved
     {
@@ -148,6 +164,39 @@ internal sealed class FakeAssetStore : IAssetStore
             {
                 return [.. _saved];
             }
+        }
+    }
+
+    public IReadOnlyList<string> Deleted
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _deleted];
+            }
+        }
+    }
+
+    public IReadOnlyList<string> Keys
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _objects.Keys.Order(StringComparer.Ordinal)];
+            }
+        }
+    }
+
+    // Places an object directly, with the age a test needs, as if written by an earlier capture.
+    public void Put(string key, DateTimeOffset lastModified, byte[]? content = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        lock (_gate)
+        {
+            _objects[key] = new StoredBytes(content ?? [1, 2, 3], lastModified);
         }
     }
 
@@ -187,7 +236,7 @@ internal sealed class FakeAssetStore : IAssetStore
 
         lock (_gate)
         {
-            _objects[key] = bytes;
+            _objects[key] = new StoredBytes(bytes, Clock.GetUtcNow());
             _saved.Add(new SavedAsset(key, contentType, bytes, cancellationToken));
         }
     }
@@ -204,10 +253,60 @@ internal sealed class FakeAssetStore : IAssetStore
         lock (_gate)
         {
             return Task.FromResult<Stream?>(
-                _objects.TryGetValue(key, out var bytes)
-                    ? new MemoryStream(bytes, writable: false)
+                _objects.TryGetValue(key, out var stored)
+                    ? new MemoryStream(stored.Content, writable: false)
                     : null);
         }
+    }
+
+    public async IAsyncEnumerable<StoredObject> ListAsync(
+        string prefix,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+
+        await Task.Yield();
+
+        if (ListingFailure is not null)
+        {
+            throw ListingFailure;
+        }
+
+        StoredObject[] page;
+
+        lock (_gate)
+        {
+            page = [.. _objects
+                .Where(entry => IgnoresPrefix || entry.Key.StartsWith(prefix, StringComparison.Ordinal))
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => new StoredObject(entry.Key, entry.Value.LastModified))];
+        }
+
+        foreach (var stored in page)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            yield return stored;
+        }
+    }
+
+    public Task DeleteAsync(string key, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        if (DeleteRefusedFor?.Invoke(key) == true)
+        {
+            return Task.FromException(new InvalidOperationException($"The store refused to delete '{key}'."));
+        }
+
+        // A key already gone counts as deleted, as it does on the real node.
+        lock (_gate)
+        {
+            _objects.Remove(key);
+            _deleted.Add(key);
+        }
+
+        return Task.CompletedTask;
     }
 }
 

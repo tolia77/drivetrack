@@ -69,6 +69,31 @@ internal sealed class EfProofOfDeliveryRepository(AppDbContext context) : IProof
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlySet<string>> FindReferencedKeysAsync(
+        IReadOnlyCollection<string> storageKeys,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(storageKeys);
+
+        if (storageKeys.Count == 0)
+        {
+            // PostgreSQL cannot run an empty IN () clause.
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        var keys = storageKeys.Distinct(StringComparer.Ordinal).ToArray();
+
+        // Sent as one array parameter (= ANY): storage_key has no index, so callers keep batches small.
+        var referenced = await context.Set<ProofAsset>()
+            .AsNoTracking()
+            .Where(asset => keys.Contains(asset.StorageKey))
+            .Select(asset => asset.StorageKey)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return referenced.ToHashSet(StringComparer.Ordinal);
+    }
+
     public void Add(ProofOfDelivery proof) => context.ProofOfDeliveries.Add(proof);
 
     public void Remove(ProofOfDelivery proof) => context.ProofOfDeliveries.Remove(proof);

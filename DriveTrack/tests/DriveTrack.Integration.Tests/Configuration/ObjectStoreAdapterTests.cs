@@ -1,10 +1,13 @@
 using System.Text;
 using DriveTrack.Application.Abstractions.Outbound;
+using DriveTrack.Application.Deliveries.Proof;
 using DriveTrack.Infrastructure;
 using DriveTrack.Infrastructure.Objects;
 using DriveTrack.Integration.Tests.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace DriveTrack.Integration.Tests.Configuration;
 
@@ -188,6 +191,264 @@ public class ObjectStoreAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_delete_of_a_key_the_node_does_not_hold_completes_as_deleted()
+    {
+        // The sweep may race another run or an emptied bucket; "already gone" is the outcome it wanted.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            404,
+            "<Error><Code>NoSuchKey</Code></Error>",
+            "application/xml"));
+
+        await Resolve(server).DeleteAsync("proof/missing", cancellationToken);
+
+        var request = Assert.Single(server.Requests);
+
+        Assert.Equal("DELETE", request.Method);
+        Assert.Equal("/" + Bucket + "/proof/missing", request.Target);
+    }
+
+    [Fact]
+    public async Task A_delete_against_a_bucket_the_node_does_not_hold_throws()
+    {
+        // Also a 404, but a misconfigured bucket must never read as "deleted".
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            404,
+            "<Error><Code>NoSuchBucket</Code></Error>",
+            "application/xml"));
+
+        var failure = await Assert.ThrowsAsync<Amazon.S3.AmazonS3Exception>(() =>
+            Resolve(server).DeleteAsync("proof/any", cancellationToken));
+
+        Assert.Equal("NoSuchBucket", failure.ErrorCode);
+    }
+
+    [Fact]
+    public async Task A_delete_the_node_refuses_throws_rather_than_counting_as_deleted()
+    {
+        // Only "missing" is swallowed; a refusal must reach the sweep so it reports the failure.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            403,
+            "<Error><Code>AccessDenied</Code></Error>",
+            "application/xml"));
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            Resolve(server).DeleteAsync("proof/refused", cancellationToken));
+    }
+
+    [Fact]
+    public async Task A_listing_follows_the_continuation_token_to_the_last_page()
+    {
+        // Stopping after the first page would leave every later orphan in the bucket for good.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(request =>
+            new LoopbackHttpServer.CannedResponse(
+                200,
+                request.Target.Contains("continuation-token=page-2", StringComparison.Ordinal)
+                    ? ListPage(truncated: false, next: null, ("proof/b.png", "2026-11-02T08:30:00.000Z"))
+                    : ListPage(truncated: true, next: "page-2", ("proof/a.png", "2026-11-01T10:00:00.000Z")),
+                "application/xml"));
+
+        var listed = new List<StoredObject>();
+
+        await foreach (var stored in Resolve(server).ListAsync("proof/", cancellationToken))
+        {
+            listed.Add(stored);
+        }
+
+        Assert.Equal(["proof/a.png", "proof/b.png"], listed.Select(stored => stored.Key));
+
+        // The wire's instant, not one shifted by this machine's zone.
+        Assert.Equal(new DateTimeOffset(2026, 11, 1, 10, 0, 0, TimeSpan.Zero), listed[0].LastModified);
+        Assert.Equal(new DateTimeOffset(2026, 11, 2, 8, 30, 0, TimeSpan.Zero), listed[1].LastModified);
+
+        Assert.Equal(2, server.Requests.Count);
+        Assert.All(server.Requests, request =>
+        {
+            Assert.Equal("GET", request.Method);
+            Assert.StartsWith("/" + Bucket, request.Target, StringComparison.Ordinal);
+            Assert.Contains("list-type=2", request.Target, StringComparison.Ordinal);
+            Assert.Contains("prefix=proof%2F", request.Target, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task A_truncated_page_with_no_continuation_token_throws_rather_than_ending_early()
+    {
+        // The rest of the listing exists but cannot be asked for; reporting the first page as the whole would lie.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            200,
+            ListPage(truncated: true, next: null, ("proof/a.png", "2026-11-01T10:00:00.000Z")),
+            "application/xml"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in Resolve(server).ListAsync("proof/", cancellationToken))
+            {
+            }
+        });
+
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task A_listed_entry_without_a_date_counts_as_brand_new()
+    {
+        // An unknown age must never look old enough to reclaim.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            200,
+            ListPage(truncated: false, next: null, ("proof/undated.png", null)),
+            "application/xml"));
+
+        var listed = new List<StoredObject>();
+
+        await foreach (var stored in Resolve(server).ListAsync("proof/", cancellationToken))
+        {
+            listed.Add(stored);
+        }
+
+        var entry = Assert.Single(listed);
+
+        Assert.Equal("proof/undated.png", entry.Key);
+        Assert.Equal(DateTimeOffset.MaxValue, entry.LastModified);
+    }
+
+    [Fact]
+    public async Task A_listing_the_node_refuses_throws_rather_than_ending_early()
+    {
+        // A short listing read as complete is harmless, but a silent one would hide a broken grant.
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var server = LoopbackHttpServer.Start(_ => new LoopbackHttpServer.CannedResponse(
+            403,
+            "<Error><Code>AccessDenied</Code></Error>",
+            "application/xml"));
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            await foreach (var _ in Resolve(server).ListAsync("proof/", cancellationToken))
+            {
+            }
+        });
+    }
+
+    [Fact]
+    public void The_sweep_is_registered_with_a_configured_store()
+    {
+        var services = Registrations(new Dictionary<string, string?>
+        {
+            [ObjectStoreOptions.ServiceUrlConfigurationKey] = "http://objects:3900",
+            [ObjectStoreOptions.AccessKeyConfigurationKey] = AccessKey,
+            [ObjectStoreOptions.SecretKeyConfigurationKey] = SecretKey,
+            [ObjectStoreOptions.BucketConfigurationKey] = Bucket,
+        });
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IProofAssetSweeper));
+        Assert.Contains(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IHostedService)
+                && descriptor.ImplementationType == typeof(ProofAssetSweepWorker));
+
+        // Resolved, not just listed: a dependency nothing registers would only fail at host start.
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        Assert.NotNull(provider.GetRequiredService<IProofAssetSweeper>());
+        Assert.Contains(provider.GetServices<IHostedService>(), hosted => hosted is ProofAssetSweepWorker);
+
+        var options = provider.GetRequiredService<IOptions<ProofAssetSweepOptions>>().Value;
+
+        Assert.Equal(TimeSpan.FromHours(1), options.Grace);
+        Assert.Equal(TimeSpan.FromHours(24), options.Interval);
+        Assert.Equal(TimeSpan.FromMinutes(1), options.FirstRunDelay);
+    }
+
+    [Fact]
+    public void The_sweep_reads_its_timings_from_configuration()
+    {
+        var services = Registrations(new Dictionary<string, string?>
+        {
+            [ObjectStoreOptions.ServiceUrlConfigurationKey] = "http://objects:3900",
+            [ObjectStoreOptions.AccessKeyConfigurationKey] = AccessKey,
+            [ObjectStoreOptions.SecretKeyConfigurationKey] = SecretKey,
+            [ObjectStoreOptions.BucketConfigurationKey] = Bucket,
+            [ProofAssetSweepOptions.GraceConfigurationKey] = "02:00:00",
+            [ProofAssetSweepOptions.IntervalConfigurationKey] = "06:00:00",
+            [ProofAssetSweepOptions.FirstRunDelayConfigurationKey] = "00:00:10",
+        });
+
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptions<ProofAssetSweepOptions>>().Value;
+
+        Assert.Equal(TimeSpan.FromHours(2), options.Grace);
+        Assert.Equal(TimeSpan.FromHours(6), options.Interval);
+        Assert.Equal(TimeSpan.FromSeconds(10), options.FirstRunDelay);
+    }
+
+    [Theory]
+    [InlineData(ProofAssetSweepOptions.GraceConfigurationKey, "00:00:00")]
+    [InlineData(ProofAssetSweepOptions.IntervalConfigurationKey, "-01:00:00")]
+    [InlineData(ProofAssetSweepOptions.FirstRunDelayConfigurationKey, "soon")]
+    [InlineData(ProofAssetSweepOptions.IntervalConfigurationKey, "60.00:00:00")]
+    public void A_sweep_timing_that_is_not_a_usable_duration_throws_naming_the_variable(
+        string key,
+        string value)
+    {
+        var failure = Assert.Throws<InvalidOperationException>(() => Registrations(
+            new Dictionary<string, string?>
+            {
+                [ObjectStoreOptions.ServiceUrlConfigurationKey] = "http://objects:3900",
+                [ObjectStoreOptions.AccessKeyConfigurationKey] = AccessKey,
+                [ObjectStoreOptions.SecretKeyConfigurationKey] = SecretKey,
+                [ObjectStoreOptions.BucketConfigurationKey] = Bucket,
+                [key] = value,
+            }));
+
+        Assert.Contains(key.Replace(":", "__", StringComparison.Ordinal), failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_first_run_delay_of_zero_is_accepted_as_run_at_once()
+    {
+        var services = Registrations(new Dictionary<string, string?>
+        {
+            [ObjectStoreOptions.ServiceUrlConfigurationKey] = "http://objects:3900",
+            [ObjectStoreOptions.AccessKeyConfigurationKey] = AccessKey,
+            [ObjectStoreOptions.SecretKeyConfigurationKey] = SecretKey,
+            [ObjectStoreOptions.BucketConfigurationKey] = Bucket,
+            [ProofAssetSweepOptions.FirstRunDelayConfigurationKey] = "00:00:00",
+        });
+
+        using var provider = services.BuildServiceProvider();
+
+        Assert.Equal(
+            TimeSpan.Zero,
+            provider.GetRequiredService<IOptions<ProofAssetSweepOptions>>().Value.FirstRunDelay);
+    }
+
+    [Fact]
+    public void The_sweep_is_not_registered_without_a_store()
+    {
+        // Every run would only log the same "no object store" failure.
+        var services = Registrations(new Dictionary<string, string?>());
+
+        Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == typeof(IProofAssetSweeper));
+        Assert.DoesNotContain(
+            services,
+            descriptor => descriptor.ImplementationType == typeof(ProofAssetSweepWorker));
+    }
+
+    [Fact]
     public async Task An_unconfigured_store_refuses_by_name_rather_than_reaching_somebody_elses()
     {
         // The SDK's default endpoint is Amazon S3, so blank is refused. NewKey refuses too, because a
@@ -241,6 +502,45 @@ public class ObjectStoreAdapterTests : IDisposable
         _providers.Add(provider);
 
         return provider.GetRequiredService<IAssetStore>();
+    }
+
+    private static ServiceCollection Registrations(Dictionary<string, string?> settings)
+    {
+        var values = TestConfiguration.Defaults();
+        values["ConnectionStrings:Default"] = ValidConnectionString;
+
+        foreach (var setting in settings)
+        {
+            values[setting.Key] = setting.Value;
+        }
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(
+            new ConfigurationBuilder().AddInMemoryCollection(values).Build(),
+            new TestHostEnvironment());
+
+        return services;
+    }
+
+    private static string ListPage(bool truncated, string? next, params (string Key, string? Modified)[] objects)
+    {
+        // A null date leaves the element out, as a node that does not report one would.
+        var contents = string.Concat(objects.Select(entry =>
+            "<Contents><Key>" + entry.Key + "</Key>"
+                + (entry.Modified is null ? string.Empty : "<LastModified>" + entry.Modified + "</LastModified>")
+                + "<ETag>\"etag\"</ETag><Size>3</Size>"
+                + "<StorageClass>STANDARD</StorageClass></Contents>"));
+
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
+            + "<Name>" + Bucket + "</Name><Prefix>proof/</Prefix>"
+            + "<KeyCount>" + objects.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "</KeyCount>"
+            + "<MaxKeys>1000</MaxKeys>"
+            + "<IsTruncated>" + (truncated ? "true" : "false") + "</IsTruncated>"
+            + (next is null ? string.Empty : "<NextContinuationToken>" + next + "</NextContinuationToken>")
+            + contents
+            + "</ListBucketResult>";
     }
 
     private static MemoryStream Content(string text) => new(Encoding.UTF8.GetBytes(text));

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -104,6 +105,71 @@ internal sealed class GarageAssetStore : IAssetStore, IDisposable
         }
     }
 
+    public async IAsyncEnumerable<StoredObject> ListAsync(
+        string prefix,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+
+        var client = Configured();
+
+        string? continuation = null;
+
+        do
+        {
+            // ListObjectsV2, which Garage implements and the key's read grant covers.
+            var response = await client.ListObjectsV2Async(
+                new ListObjectsV2Request
+                {
+                    BucketName = _options.Bucket,
+                    Prefix = prefix,
+                    ContinuationToken = continuation,
+                },
+                cancellationToken);
+
+            foreach (var entry in response.S3Objects ?? [])
+            {
+                yield return new StoredObject(entry.Key, InstantOf(entry.LastModified));
+            }
+
+            if (response.IsTruncated != true)
+            {
+                continuation = null;
+            }
+            else if (string.IsNullOrEmpty(response.NextContinuationToken))
+            {
+                // Ending here would pass a partial listing off as the whole; looping would repeat page one.
+                throw new InvalidOperationException(
+                    $"The object store marked a listing of '{prefix}' as truncated but gave no "
+                        + "continuation token, so the rest of it cannot be read.");
+            }
+            else
+            {
+                continuation = response.NextContinuationToken;
+            }
+        }
+        while (continuation is not null);
+    }
+
+    public async Task DeleteAsync(string key, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        var client = Configured();
+
+        try
+        {
+            // S3 answers 204 for a missing key already; the catch covers a node that answers 404 instead.
+            await client.DeleteObjectAsync(
+                new DeleteObjectRequest { BucketName = _options.Bucket, Key = key },
+                cancellationToken);
+        }
+        catch (AmazonS3Exception failure) when (IsMissingKey(failure))
+        {
+            // Already gone is what the caller wanted.
+        }
+    }
+
     public void Dispose() => _client?.Dispose();
 
     private IAmazonS3 Configured() =>
@@ -112,9 +178,24 @@ internal sealed class GarageAssetStore : IAssetStore, IDisposable
                 + "environment variable (see .env.example) before capturing a proof of delivery.");
 
     // Status covers responses whose error document is missing or malformed.
+    // Narrower than IsMissing: a NoSuchBucket 404 is a misconfiguration, never a successful delete.
+    private static bool IsMissingKey(AmazonS3Exception failure) =>
+        string.Equals(failure.ErrorCode, "NoSuchKey", StringComparison.Ordinal)
+        || (failure.StatusCode == System.Net.HttpStatusCode.NotFound
+            && string.IsNullOrEmpty(failure.ErrorCode));
+
     private static bool IsMissing(AmazonS3Exception failure) =>
         failure.StatusCode == System.Net.HttpStatusCode.NotFound
         || string.Equals(failure.ErrorCode, "NoSuchKey", StringComparison.Ordinal);
+
+    // An undated entry counts as brand new, so no age-based sweep ever reclaims it. A date without a
+    // kind is the wire's UTC, not this machine's local time.
+    private static DateTimeOffset InstantOf(DateTime? value) => value switch
+    {
+        null => DateTimeOffset.MaxValue,
+        { Kind: DateTimeKind.Unspecified } unspecified => new DateTimeOffset(unspecified, TimeSpan.Zero),
+        { } known => new DateTimeOffset(known.ToUniversalTime(), TimeSpan.Zero),
+    };
 
     private static string ExtensionFor(string contentType) => contentType.ToLowerInvariant() switch
     {

@@ -24,6 +24,11 @@ public interface IProofOfDeliveryRepository
         AccessScope scope,
         CancellationToken cancellationToken);
 
+    // The subset of the given store keys that some proof asset row names; used by the proof asset sweep.
+    Task<IReadOnlySet<string>> FindReferencedKeysAsync(
+        IReadOnlyCollection<string> storageKeys,
+        CancellationToken cancellationToken);
+
     void Add(ProofOfDelivery proof);
 
     void Remove(ProofOfDelivery proof);

@@ -15,8 +15,9 @@ namespace DriveTrack.Application.Deliveries.Proof;
 
 // Every public method calls IAccessGuard inline: the guard coverage gate inspects each method's own IL.
 // Capture order: read, authorize and validate in a scope that never commits; mint keys; commit the row;
-// then write the bytes with no scope open. Writing first would orphan objects, since IAssetStore has no
-// delete. If a write fails, the proof is removed again so the driver can capture again.
+// then write the bytes with no scope open. Writing first would orphan objects that only the background
+// sweep reclaims, hours later. If a write fails, the proof is removed again so the driver can capture
+// again; whatever bytes did land are left for that sweep.
 public sealed class ProofOfDeliveryService(
     IUnitOfWorkFactory unitOfWorkFactory,
     IAccessGuard accessGuard,
