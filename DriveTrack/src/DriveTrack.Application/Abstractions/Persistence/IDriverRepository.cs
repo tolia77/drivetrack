@@ -21,5 +21,8 @@ public interface IDriverRepository
         DriverSort? sort,
         CancellationToken cancellationToken);
 
+    /// <summary>Exact match: callers pass the normalized number, which is the form stored.</summary>
+    Task<Driver?> FindByLicenseNumberAsync(string licenseNumber, CancellationToken cancellationToken);
+
     void Add(Driver driver);
 }

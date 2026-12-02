@@ -15,6 +15,10 @@ internal static class PostgresConstraintTranslator
     /// <summary>Gets the capability's own code, so a lost capture race answers the same as the service's pre-check.</summary>
     private const string ProofOfDeliveryPerDelivery = "ix_proof_of_deliveries_delivery_id";
 
+    private const string DriverLicenseNumber = "ix_drivers_license_number";
+
+    private const string VehicleLicensePlate = "ix_vehicles_license_plate";
+
     /// <summary>Anything but 23505/23514 (e.g. FK 23503) is returned unchanged: a defect, not a caller error.</summary>
     public static Exception Translate(DbUpdateException exception)
     {
@@ -47,10 +51,13 @@ internal static class PostgresConstraintTranslator
         };
     }
 
-    private static ErrorCode UniqueViolationCode(string constraint) =>
-        string.Equals(constraint, ProofOfDeliveryPerDelivery, StringComparison.Ordinal)
-            ? ErrorCode.DELIVERY_PROOF_ALREADY_CAPTURED
-            : ErrorCode.PERSISTENCE_UNIQUE_VIOLATION;
+    private static ErrorCode UniqueViolationCode(string constraint) => constraint switch
+    {
+        ProofOfDeliveryPerDelivery => ErrorCode.DELIVERY_PROOF_ALREADY_CAPTURED,
+        DriverLicenseNumber => ErrorCode.FLEET_LICENSE_NUMBER_IN_USE,
+        VehicleLicensePlate => ErrorCode.FLEET_LICENSE_PLATE_IN_USE,
+        _ => ErrorCode.PERSISTENCE_UNIQUE_VIOLATION,
+    };
 
     /// <summary>EF, and a retrying execution strategy, may each wrap the PostgreSQL error.</summary>
     private static PostgresException? FindPostgresException(Exception exception)

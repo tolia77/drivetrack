@@ -31,6 +31,7 @@ internal static class FailureKeys
             [ErrorCode.AUTH_EMAIL_ALREADY_IN_USE] = "Email",
             [ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT] = "CurrentPassword",
             [ErrorCode.FLEET_LICENSE_PLATE_IN_USE] = "LicensePlate",
+            [ErrorCode.FLEET_LICENSE_NUMBER_IN_USE] = "LicenseNumber",
         };
 
     public static string? FieldOf(ErrorCode code) => FieldByCode.GetValueOrDefault(code);

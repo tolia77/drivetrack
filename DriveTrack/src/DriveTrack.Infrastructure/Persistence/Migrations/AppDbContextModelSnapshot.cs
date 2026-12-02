@@ -384,6 +384,10 @@ namespace DriveTrack.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_drivers");
 
+                    b.HasIndex("LicenseNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_drivers_license_number");
+
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasDatabaseName("ix_drivers_user_id");

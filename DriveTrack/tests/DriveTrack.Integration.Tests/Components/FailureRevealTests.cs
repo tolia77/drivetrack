@@ -17,6 +17,7 @@ public class FailureRevealTests
     [InlineData(nameof(ErrorCode.AUTH_EMAIL_ALREADY_IN_USE), "Email")]
     [InlineData(nameof(ErrorCode.AUTH_CURRENT_PASSWORD_INCORRECT), "CurrentPassword")]
     [InlineData(nameof(ErrorCode.FLEET_LICENSE_PLATE_IN_USE), "LicensePlate")]
+    [InlineData(nameof(ErrorCode.FLEET_LICENSE_NUMBER_IN_USE), "LicenseNumber")]
     public void A_refusal_about_one_input_is_pinned_to_that_input(string code, string field)
     {
         var failure = new ConflictException(Enum.Parse<ErrorCode>(code), "refused");

@@ -175,6 +175,31 @@ public class SchemaConstraintTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Second_driver_with_the_same_licence_number_is_refused()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
+
+        await using var context = await database.CreateContextAsync(cancellationToken);
+
+        var driver = await Seed.DriverAsync(context, cancellationToken);
+        var otherUser = await Seed.UserAsync(context, cancellationToken);
+
+        await using var second = await database.CreateContextAsync(cancellationToken);
+        second.Drivers.Add(new Driver
+        {
+            UserId = new UserId(otherUser.Id),
+            LicenseNumber = driver.LicenseNumber,
+            VehicleId = null,
+        });
+
+        await PostgresFailure.RejectedByAsync(
+            () => second.SaveChangesAsync(cancellationToken),
+            UniqueViolation,
+            "ix_drivers_license_number");
+    }
+
+    [Fact]
     public async Task Second_role_for_one_user_is_refused()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

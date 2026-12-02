@@ -18,6 +18,9 @@ internal sealed class DriverConfiguration : IEntityTypeConfiguration<Driver>
 
         builder.HasIndex(driver => driver.UserId).IsUnique();
 
+        // Numbers are normalized on write, so this case-sensitive index enforces case-insensitive uniqueness.
+        builder.HasIndex(driver => driver.LicenseNumber).IsUnique();
+
         // Filtered so many drivers may hold none. Raw SQL, so it names the column: the naming convention never rewrites strings.
         builder.HasIndex(driver => driver.VehicleId)
             .IsUnique()

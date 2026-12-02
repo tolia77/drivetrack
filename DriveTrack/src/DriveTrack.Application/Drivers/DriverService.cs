@@ -132,6 +132,7 @@ public sealed class DriverService(
         await createValidator.EnsureValidAsync(command, cancellationToken);
 
         var email = command.Email!.Trim();
+        var licenseNumber = NormalizeLicenseNumber(command.LicenseNumber!);
 
         await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
 
@@ -143,6 +144,10 @@ public sealed class DriverService(
                 "An account already exists for the submitted email address.");
         }
 
+        // Before the account is created, so a taken number is reported as such even when the account itself
+        // would be refused (a weak password, say). The unique index alone would never be reached in that case.
+        await RefuseDuplicateLicenseNumberAsync(unitOfWork, licenseNumber, keeping: null, cancellationToken);
+
         var account = await unitOfWork.Users.CreateAsync(
             new NewUserAccount(command.FirstName!.Trim(), command.LastName!.Trim(), email),
             command.Password!,
@@ -152,7 +157,7 @@ public sealed class DriverService(
         var driver = new Driver
         {
             UserId = account.Id,
-            LicenseNumber = command.LicenseNumber!.Trim(),
+            LicenseNumber = licenseNumber,
         };
 
         unitOfWork.Drivers.Add(driver);
@@ -199,7 +204,11 @@ public sealed class DriverService(
                 await unitOfWork.Users.UpdateNameAsync(driver.UserId, firstName, lastName, cancellationToken);
             }
 
-            driver.LicenseNumber = merged.LicenseNumber.Value!.Trim();
+            var licenseNumber = NormalizeLicenseNumber(merged.LicenseNumber.Value!);
+
+            await RefuseDuplicateLicenseNumberAsync(unitOfWork, licenseNumber, keeping: driver.Id, cancellationToken);
+
+            driver.LicenseNumber = licenseNumber;
 
             // Only on a real change: re-applying re-runs the capacity check and could block a plain rename
             // of a driver already over capacity.
@@ -241,6 +250,31 @@ public sealed class DriverService(
         await unitOfWork.Users.DeleteAsync(driver.UserId, cancellationToken);
 
         await unitOfWork.CommitAsync(cancellationToken);
+    }
+
+    // Upper-cased on write so the case-sensitive unique index enforces case-insensitive uniqueness.
+    private static string NormalizeLicenseNumber(string licenseNumber) =>
+        licenseNumber.Trim().ToUpperInvariant();
+
+    // The friendly check; the unique licence-number index is the race backstop, translated to the same 409.
+    private static async Task RefuseDuplicateLicenseNumberAsync(
+        IUnitOfWork unitOfWork,
+        string licenseNumber,
+        DriverId? keeping,
+        CancellationToken cancellationToken)
+    {
+        var holder = await unitOfWork.Drivers.FindByLicenseNumberAsync(licenseNumber, cancellationToken);
+
+        if (holder is null || holder.Id == keeping)
+        {
+            return;
+        }
+
+        throw new ConflictException(
+            ErrorCode.FLEET_LICENSE_NUMBER_IN_USE,
+            // The number itself stays out: the message is logged, and a licence number is personal data.
+            "The submitted licence number is already held by driver "
+                + holder.Id.Value.ToString(CultureInfo.InvariantCulture) + ".");
     }
 
     private static async Task<UserAccount> AccountAsync(

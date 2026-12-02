@@ -149,6 +149,9 @@
   <data name="FLEET_LICENSE_PLATE_IN_USE" xml:space="preserve">
     <value>A vehicle with this licence plate is already in the fleet.</value>
   </data>
+  <data name="FLEET_LICENSE_NUMBER_IN_USE" xml:space="preserve">
+    <value>A driver with this licence number is already in the fleet.</value>
+  </data>
   <data name="FLEET_MODEL_TOO_LONG" xml:space="preserve">
     <value>The model is too long: 100 characters at most.</value>
   </data>

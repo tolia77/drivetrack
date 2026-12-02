@@ -1,9 +1,12 @@
 using DriveTrack.Application.Common;
 using DriveTrack.Application.Common.Errors;
+using DriveTrack.Domain.Accounts;
 using DriveTrack.Domain.Clients;
 using DriveTrack.Domain.Common;
 using DriveTrack.Domain.Deliveries;
+using DriveTrack.Domain.Drivers;
 using DriveTrack.Domain.Reviews;
+using DriveTrack.Domain.Vehicles;
 using DriveTrack.Integration.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using ValidationException = DriveTrack.Application.Common.Errors.ValidationException;
@@ -67,6 +70,65 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
 
         Assert.IsType<DbUpdateException>(failure.InnerException);
         Assert.Contains("ix_proof_of_deliveries_delivery_id", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_driver_insert_that_loses_the_licence_number_race_gets_the_fleet_conflict()
+    {
+        // Both inserts skip the service's pre-check, as two concurrent requests that each passed it would.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
+
+        UserId firstUser;
+        UserId secondUser;
+
+        await using (var context = await database.CreateContextAsync(cancellationToken))
+        {
+            firstUser = new UserId((await Seed.UserAsync(context, cancellationToken)).Id);
+            secondUser = new UserId((await Seed.UserAsync(context, cancellationToken)).Id);
+        }
+
+        await using (var first = await database.UnitOfWorkFactory.CreateAsync(cancellationToken))
+        {
+            first.Drivers.Add(new Driver { UserId = firstUser, LicenseNumber = "AB123456" });
+            await first.CommitAsync(cancellationToken);
+        }
+
+        await using var second = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
+        second.Drivers.Add(new Driver { UserId = secondUser, LicenseNumber = "AB123456" });
+
+        var failure = await Assert.ThrowsAsync<ConflictException>(
+            () => second.CommitAsync(cancellationToken));
+
+        Assert.Equal(ErrorCode.FLEET_LICENSE_NUMBER_IN_USE, failure.Code);
+
+        Assert.IsType<DbUpdateException>(failure.InnerException);
+        Assert.Contains("ix_drivers_license_number", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_vehicle_insert_that_loses_the_plate_race_gets_the_fleet_conflict()
+    {
+        // Both inserts skip the service's pre-check, as two concurrent requests that each passed it would.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await TestDatabase.CreateAsync(postgres.ConnectionString, cancellationToken);
+
+        await using (var first = await database.UnitOfWorkFactory.CreateAsync(cancellationToken))
+        {
+            first.Vehicles.Add(NewVehicle("AA1234BB"));
+            await first.CommitAsync(cancellationToken);
+        }
+
+        await using var second = await database.UnitOfWorkFactory.CreateAsync(cancellationToken);
+        second.Vehicles.Add(NewVehicle("AA1234BB"));
+
+        var failure = await Assert.ThrowsAsync<ConflictException>(
+            () => second.CommitAsync(cancellationToken));
+
+        Assert.Equal(ErrorCode.FLEET_LICENSE_PLATE_IN_USE, failure.Code);
+
+        Assert.IsType<DbUpdateException>(failure.InnerException);
+        Assert.Contains("ix_vehicles_license_plate", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -164,6 +226,15 @@ public class ConstraintTranslationTests(PostgresFixture postgres)
         RecipientName = "Translation probe",
         CaptureLocation = new Location(50.4501, 30.5234, Address: null, AddressResolvedAt: null),
         CapturedAt = Seed.Instant,
+    };
+
+    private static Vehicle NewVehicle(string licensePlate) => new()
+    {
+        Model = "Translation probe",
+        LicensePlate = licensePlate,
+        CapacityKg = 1200m,
+        Mileage = 0,
+        NextMaintenanceDate = new DateOnly(2026, 12, 1),
     };
 
     private static Review NewReview(int deliveryId, ClientId clientId, int rating) => new()

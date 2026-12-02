@@ -136,6 +136,217 @@ public class DriverManagementTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_licence_number_is_stored_normalized_so_the_unique_index_carries_the_rule()
+    {
+        // Licence numbers are case-insensitive but the unique index is not, so the stored form must be normalized.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
+        using var client = factory.CreateClient();
+
+        var token = await FleetApi.TokenAsync(factory, client, UserRole.Dispatcher, cancellationToken);
+        var licence = UniqueLicence();
+
+        int driverId;
+
+        using (var created = await CreateDriverAsync(
+                   client,
+                   token,
+                   FleetApi.UniqueEmail(),
+                   vehicleId: null,
+                   " " + licence.ToLowerInvariant() + " ",
+                   cancellationToken))
+        {
+            var data = await FleetApi.DataAsync(created, cancellationToken);
+
+            driverId = data.GetProperty("id").GetInt32();
+
+            Assert.Equal(licence, data.GetProperty("licenseNumber").GetString());
+        }
+
+        await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var stored = await context.Drivers
+            .Where(row => row.Id == new DriverId(driverId))
+            .Select(row => row.LicenseNumber)
+            .SingleAsync(cancellationToken);
+
+        Assert.Equal(licence, stored);
+    }
+
+    [Fact]
+    public async Task A_licence_number_that_differs_only_by_whitespace_or_case_is_refused_and_leaves_no_orphan_account()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
+        using var client = factory.CreateClient();
+
+        var token = await FleetApi.TokenAsync(factory, client, UserRole.Dispatcher, cancellationToken);
+        var licence = UniqueLicence();
+
+        using (var first = await CreateDriverAsync(
+                   client, token, FleetApi.UniqueEmail(), vehicleId: null, licence, cancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        }
+
+        foreach (var variant in new[] { licence.ToLowerInvariant(), "  " + licence + "  " })
+        {
+            var refusedEmail = FleetApi.UniqueEmail();
+
+            using (var second = await CreateDriverAsync(
+                       client, token, refusedEmail, vehicleId: null, variant, cancellationToken))
+            {
+                // The pre-check and the index both answer with this code, and the rollback removes the account either
+                // way; the weak-password test below is what tells the two apart.
+                await FleetApi.AssertFailureAsync(
+                    second,
+                    HttpStatusCode.Conflict,
+                    ErrorCode.FLEET_LICENSE_NUMBER_IN_USE,
+                    cancellationToken);
+            }
+
+            await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var normalized = refusedEmail.ToUpperInvariant();
+
+            Assert.Equal(
+                0,
+                await context.Users.CountAsync(row => row.NormalizedEmail == normalized, cancellationToken));
+        }
+
+        await using (var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken))
+        {
+            Assert.Equal(1, await context.Drivers.CountAsync(row => row.LicenseNumber == licence, cancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task A_taken_licence_number_is_reported_before_the_account_is_judged()
+    {
+        // A password Identity rejects fails inside account creation, so only a pre-check that runs before it
+        // can answer with the licence conflict; the index is never reached.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
+        using var client = factory.CreateClient();
+
+        var token = await FleetApi.TokenAsync(factory, client, UserRole.Dispatcher, cancellationToken);
+        var licence = UniqueLicence();
+
+        using (var first = await CreateDriverAsync(
+                   client, token, FleetApi.UniqueEmail(), vehicleId: null, licence, cancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        }
+
+        using var refused = await FleetApi.SendAsync(
+            client,
+            HttpMethod.Post,
+            "/api/drivers",
+            token,
+            new
+            {
+                firstName = "Тарас",
+                lastName = "Шевченко",
+                email = FleetApi.UniqueEmail(),
+                password = "abc",
+                licenseNumber = licence.ToLowerInvariant(),
+                vehicleId = (int?)null,
+            },
+            cancellationToken);
+
+        await FleetApi.AssertFailureAsync(
+            refused,
+            HttpStatusCode.Conflict,
+            ErrorCode.FLEET_LICENSE_NUMBER_IN_USE,
+            cancellationToken);
+    }
+
+    [Fact]
+    public async Task Taking_another_driver_s_licence_number_on_update_is_refused_and_changes_nothing()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
+        using var client = factory.CreateClient();
+
+        var token = await FleetApi.TokenAsync(factory, client, UserRole.Dispatcher, cancellationToken);
+        var takenLicence = UniqueLicence();
+        var ownLicence = UniqueLicence();
+
+        using (var holder = await CreateDriverAsync(
+                   client, token, FleetApi.UniqueEmail(), vehicleId: null, takenLicence, cancellationToken))
+        {
+            Assert.Equal(HttpStatusCode.OK, holder.StatusCode);
+        }
+
+        int otherId;
+
+        using (var other = await CreateDriverAsync(
+                   client, token, FleetApi.UniqueEmail(), vehicleId: null, ownLicence, cancellationToken))
+        {
+            otherId = (await FleetApi.DataAsync(other, cancellationToken)).GetProperty("id").GetInt32();
+        }
+
+        using var refused = await FleetApi.SendAsync(
+            client,
+            HttpMethod.Put,
+            $"/api/drivers/{otherId}",
+            token,
+            new { licenseNumber = takenLicence.ToLowerInvariant() },
+            cancellationToken);
+
+        await FleetApi.AssertFailureAsync(
+            refused,
+            HttpStatusCode.Conflict,
+            ErrorCode.FLEET_LICENSE_NUMBER_IN_USE,
+            cancellationToken);
+
+        await using var context = await factory.Database.ContextFactory.CreateDbContextAsync(cancellationToken);
+
+        Assert.Equal(1, await context.Drivers.CountAsync(row => row.LicenseNumber == takenLicence, cancellationToken));
+
+        var stored = await context.Drivers
+            .Where(row => row.Id == new DriverId(otherId))
+            .Select(row => row.LicenseNumber)
+            .SingleAsync(cancellationToken);
+
+        Assert.Equal(ownLicence, stored);
+    }
+
+    [Fact]
+    public async Task A_driver_may_keep_its_own_licence_number_in_another_case()
+    {
+        // The pre-check excludes the driver being edited, so resending its own number is no conflict.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var factory = await FleetApi.CreateAsync(postgres.ConnectionString, cancellationToken);
+        using var client = factory.CreateClient();
+
+        var token = await FleetApi.TokenAsync(factory, client, UserRole.Dispatcher, cancellationToken);
+        var licence = UniqueLicence();
+
+        int driverId;
+
+        using (var created = await CreateDriverAsync(
+                   client, token, FleetApi.UniqueEmail(), vehicleId: null, licence, cancellationToken))
+        {
+            driverId = (await FleetApi.DataAsync(created, cancellationToken)).GetProperty("id").GetInt32();
+        }
+
+        using var updated = await FleetApi.SendAsync(
+            client,
+            HttpMethod.Put,
+            $"/api/drivers/{driverId}",
+            token,
+            new { licenseNumber = licence.ToLowerInvariant() },
+            cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+
+        var data = await FleetApi.DataAsync(updated, cancellationToken);
+
+        Assert.Equal(licence, data.GetProperty("licenseNumber").GetString());
+    }
+
+    [Fact]
     public async Task A_password_below_the_policy_is_refused_naming_the_field()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -687,11 +898,23 @@ public class DriverManagementTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
     }
 
+    // Upper-case: the stored form, so tests can compare it with what comes back.
+    private static string UniqueLicence() => "AB" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+
     private static Task<HttpResponseMessage> CreateDriverAsync(
         HttpClient client,
         string token,
         string email,
         int? vehicleId,
+        CancellationToken cancellationToken) =>
+        CreateDriverAsync(client, token, email, vehicleId, UniqueLicence(), cancellationToken);
+
+    private static Task<HttpResponseMessage> CreateDriverAsync(
+        HttpClient client,
+        string token,
+        string email,
+        int? vehicleId,
+        string licenseNumber,
         CancellationToken cancellationToken) =>
         FleetApi.SendAsync(
             client,
@@ -704,7 +927,7 @@ public class DriverManagementTests(PostgresFixture postgres)
                 lastName = "Шевченко",
                 email,
                 password = FleetApi.Password,
-                licenseNumber = Guid.NewGuid().ToString("N")[..10],
+                licenseNumber,
                 vehicleId,
             },
             cancellationToken);

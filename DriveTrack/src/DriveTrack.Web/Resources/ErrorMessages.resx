@@ -147,6 +147,9 @@
   <data name="FLEET_LICENSE_PLATE_IN_USE" xml:space="preserve">
     <value>Автомобіль із таким номерним знаком уже є у парку.</value>
   </data>
+  <data name="FLEET_LICENSE_NUMBER_IN_USE" xml:space="preserve">
+    <value>Водій із таким номером посвідчення вже є у парку.</value>
+  </data>
   <data name="FLEET_MODEL_TOO_LONG" xml:space="preserve">
     <value>Модель задовга: максимум 100 символів.</value>
   </data>

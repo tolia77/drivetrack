@@ -43,6 +43,7 @@ internal static class ErrorContract
         ErrorCode.FLEET_VEHICLE_ALREADY_ASSIGNED => StatusCodes.Status409Conflict,
         ErrorCode.FLEET_VEHICLE_IN_USE => StatusCodes.Status409Conflict,
         ErrorCode.FLEET_LICENSE_PLATE_IN_USE => StatusCodes.Status409Conflict,
+        ErrorCode.FLEET_LICENSE_NUMBER_IN_USE => StatusCodes.Status409Conflict,
 
         ErrorCode.FLEET_MODEL_TOO_LONG => StatusCodes.Status422UnprocessableEntity,
         ErrorCode.FLEET_LICENSE_PLATE_TOO_LONG => StatusCodes.Status422UnprocessableEntity,

@@ -105,6 +105,20 @@ internal sealed class EfDriverRepository(AppDbContext context) : IDriverReposito
         });
     }
 
+    public Task<Driver?> FindByLicenseNumberAsync(
+        string licenseNumber,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(licenseNumber);
+
+        // Plain equality: numbers are normalized on write, so the unique index serves this lookup.
+        // ToUpper() here would defeat the index and compare .NET and PostgreSQL case rules.
+        // No tracking: the caller may already hold the driver it is editing.
+        return context.Drivers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(driver => driver.LicenseNumber == licenseNumber, cancellationToken);
+    }
+
     public void Add(Driver driver) => context.Drivers.Add(driver);
 
     // Populated by an object initializer so EF can translate queries over it.
