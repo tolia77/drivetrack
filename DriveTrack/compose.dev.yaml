@@ -31,7 +31,8 @@ services:
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
       GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN}
     volumes:
-      - ./garage.toml:/etc/garage.toml:ro
+      # `z` relabels bind mounts for SELinux hosts (Tumbleweed, Fedora); a no-op elsewhere.
+      - ./garage.toml:/etc/garage.toml:ro,z
       - objects-data:/var/lib/garage
     healthcheck:
       # Unhealthy until objects-init has applied the cluster layout.
@@ -227,8 +228,8 @@ services:
       ObjectStore__SecretKey: ${ObjectStore__SecretKey}
       ObjectStore__Bucket: ${ObjectStore__Bucket}
     volumes:
-      - ./src:/src/src
-      - ./Directory.Build.props:/src/Directory.Build.props:ro
+      - ./src:/src/src:z
+      - ./Directory.Build.props:/src/Directory.Build.props:ro,z
 
       # Mask host bin/obj (built for the host platform) so the two toolchains do not collide.
       - /src/src/DriveTrack.Domain/bin
